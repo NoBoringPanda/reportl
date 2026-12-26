@@ -8,6 +8,24 @@ Switch to the existing branch for your task or create one from `main` with
 `git switch -c <branch-name> main`. Commit on that branch and open a pull
 request into `main`. Never commit directly to `main`.
 
+## Keep personal emails out of Git
+
+Use your GitHub noreply address for both author and committer. Copy it
+from GitHub email settings. Run these commands once per checkout, replacing
+the example address with yours.
+
+```sh
+git config --local user.email "12345+username@users.noreply.github.com"
+python3 tools/check_git_emails.py --install
+```
+
+The local hooks require Python 3 on PATH. They check the effective Git
+identities before committing and the actual commit metadata before pushing,
+including rebased or imported commits. New branches are checked against
+`origin/main`. The installer leaves existing custom hooks in place and
+stops on a conflict. CI checks the commits added by each PR or main push.
+Install the hooks before working because CI runs after publication.
+
 ## Fast-forward merges
 
 Only fast-forward merges are allowed. Configure each clone with
