@@ -30,7 +30,7 @@ before changing rendering. The roadmap describes future work only.
   Demonstrate the feature through the public API with self-contained sample
   data. Make the effect easy to identify in the PDF. For behavior with no
   visible output, exercise it in the script and explain what to check.
-  Run `uv run sample` and inspect build/sample/test-report.pdf before handoff.
+  Run `uv run reportl-sample` and inspect build/sample/test-report.pdf before handoff.
 - Run the Ruff, ty, pytest and build commands in CONTRIBUTING.md before
   handoff. Report failures and untested platforms. Update examples and
   documentation when behavior changes.

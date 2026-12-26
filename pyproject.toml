@@ -1,7 +1,7 @@
 [project]
 name = "reportl"
 version = "0.1.0"
-description = "Small library to generate reports."
+description = "Generate PDF reports from Python with Typst, pandas, charts and automated test summaries."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE.txt"]
@@ -10,12 +10,26 @@ dependencies = [
     "pandas>=3.1.2",
     "typst>=0.15.2",
 ]
+keywords = ["typst", "pdf", "reporting", "charts", "offline"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Text Processing :: Markup",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Homepage = "https://github.com/NoBoringPanda/reportl"
+Repository = "https://github.com/NoBoringPanda/reportl"
+Documentation = "https://github.com/NoBoringPanda/reportl/blob/main/docs/installation.md"
+Issues = "https://github.com/NoBoringPanda/reportl/issues"
+Changelog = "https://github.com/NoBoringPanda/reportl/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 offline = ["reportl-typst-packages==0.1.0"]
 
 [project.scripts]
-sample = "reportl.sample:main"
+reportl-sample = "reportl.sample:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -46,7 +60,10 @@ pythonpath = ["."]
 collect_imported_tests = false
 
 [tool.hatch.build]
-exclude = ["/packages/reportl_typst_packages/bundle"]
+exclude = [
+    "/packages/reportl_typst_packages/bundle",
+    "/.codex", "/.github", "/.vscode", "/AGENTS.md",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reportl"]

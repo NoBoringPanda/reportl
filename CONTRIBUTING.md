@@ -187,12 +187,9 @@ packages](#preparing-chart-packages) when the bundle changes.
 
 ### First release
 
-On 2026-12-23, GitHub showed no tags or releases at main `ff1b6cc` and
-PyPI had no reportl project. The 0.1.0 metadata alone does not establish
-a release. Recheck full history, tags, GitHub releases and distributions
-before selecting **first**. If anything shipped, stop and identify its
-exact source. Obtain maintainer approval before restoring any missing tag
-and respect newer releases. Stop if the source cannot be established.
+Before the first release, check Git tags, GitHub releases and the PyPI
+listings for both packages. If a release already exists, identify its
+source and reconcile the version history before continuing.
 
 If nothing shipped, review `git log --reverse`, including older commit
 subjects, and [the curated first notes](tools/first_release.md). Select
@@ -255,7 +252,7 @@ the following from the repository root with Python 3.11 or newer.
 uv sync --locked
 uv run --locked python packages/prepare.py
 uv run --locked --extra offline pytest
-uv run --locked --extra offline sample --package-mode offline
+uv run --locked --extra offline reportl-sample --package-mode offline
 uv build
 uv build packages --wheel --out-dir dist
 uvx twine check --strict dist/*
@@ -287,3 +284,24 @@ checkout, blocks registry access via a rejecting proxy for subsequent
 renders and saves comparison pages under build/comparison.
 
 Publish the verified companion wheel before the corresponding core release.
+
+## Rehearsing on TestPyPI
+
+Use the **TestPyPI rehearsal** workflow on `main` after merging the release
+PR. Enter the core version without a leading `v`. The build checks the
+changelog and both wheels before a separate job uploads to TestPyPI.
+The test workflow has no production destination.
+
+Register each distribution separately under the account's publishing
+settings on each index. Use owner `NoBoringPanda` and repository `reportl`.
+
+| Index | Workflow filename | GitHub environment |
+| --- | --- | --- |
+| TestPyPI | `testpypi.yml` | `testpypi` |
+| PyPI | `pypi.yml` (reserved for manual production publication) | `pypi` |
+
+Keep the environments restricted to `main`. Require maintainer approval
+for production. TestPyPI and PyPI have separate accounts and permissions.
+Before uploading, check both projects for an existing version. File names
+cannot be reused. For later core releases with an unchanged companion,
+reuse the verified companion on the index and upload only new artifacts.

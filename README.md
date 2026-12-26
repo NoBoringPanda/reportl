@@ -4,20 +4,21 @@ Generate PDF reports from Python with Typst and pandas. Requires Python 3.11 or 
 
 Install with `python -m pip install reportl` or use
 `python -m pip install "reportl[offline]"` to bundle the dependencies for
-built-in charts. See the [installation guide](docs/installation.md) for a
+built-in charts. See the [installation guide](https://github.com/NoBoringPanda/reportl/blob/main/docs/installation.md) for a
 disconnected installation and sample verification.
 
-Browse the [API reference](CONTRIBUTING.md#api-reference) for the public
+Browse the [API reference](https://github.com/NoBoringPanda/reportl/blob/main/CONTRIBUTING.md#api-reference) for the public
 classes, methods and sample builders. The CI artifact `api-reference`
 contains a searchable copy that opens locally from `index.html`.
 
-From a checkout, run `uv sync --locked` and `uv run sample` to generate
+After installation, run `reportl-sample` to generate a test report.
+From a checkout, run `uv sync --locked` and `uv run reportl-sample` to generate
 `build/sample/test-report.pdf` and its adjacent `test-report.pdf.typ`. The sample
 shows an acceptance decision, test results, diagnostics, bench diagrams
-and all four built-in chart types. The [simple example](examples/simple_example.py)
-uses the same [report builder](src/reportl/sample.py).
+and all four built-in chart types. The [simple example](https://github.com/NoBoringPanda/reportl/blob/main/examples/simple_example.py)
+uses the same [report builder](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py).
 
-Run `uv run sample --report operations` for a second, chart-free example.
+Run `uv run reportl-sample --report operations` for a second, chart-free example.
 It writes a one-page lighting trial brief to `build/sample/operations.pdf`.
 Both examples use fictional data and write a separate Typst source beside
 the PDF. Try `--typst-only` to inspect the markup without compiling it.
@@ -36,7 +37,7 @@ print(result.source)  # measurements.pdf.typ
 ```
 
 To save the Typst source without compiling a PDF, pass `compile_pdf=False`.
-The sample command also supports `uv run sample --typst-only`.
+The sample command also supports `uv run reportl-sample --typst-only`.
 
 ```python
 result = report.create_report(compile_pdf=False)
@@ -54,8 +55,7 @@ Each render saves its Typst source beside the PDF by appending `.typ` to
 the full filename. If that name is too long for the filesystem, reportl
 uses a shorter `reportl-<hash>.typ` name. Use `result.source` to locate
 either file. Rendering the same PDF again replaces its source, even
-if compilation fails. Scripts that previously read `output.typ` should use
-`result.source`. Existing `output.typ` files are left untouched.
+if compilation fails.
 
 To check isolation, run the example above in the sample output directory.
 Confirm that `measurements.pdf.typ` contains the measurements and
@@ -63,7 +63,7 @@ Confirm that `measurements.pdf.typ` contains the measurements and
 
 ### Finding a Typst compilation error
 
-Run `uv run sample --show-compile-error` to see an intentional error.
+Run `uv run reportl-sample --show-compile-error` to see an intentional error.
 Open `build/sample/diagnostic.pdf.typ` at the reported line. Typst marks
 `voltage` in `#voltage()` because the example never defines that function.
 To print the measurement directly, use `report.add_text("Full-load voltage: 4.62 V")`
@@ -95,9 +95,9 @@ already take literal values. Keep code such as preludes and image width
 expressions trusted.
 
 
-See the [example](examples/simple_example.py), [contribution guide](CONTRIBUTING.md),
-[architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
-The [large-report benchmark](docs/performance.md) covers construction,
+See the [example](https://github.com/NoBoringPanda/reportl/blob/main/examples/simple_example.py), [contribution guide](https://github.com/NoBoringPanda/reportl/blob/main/CONTRIBUTING.md),
+[architecture](https://github.com/NoBoringPanda/reportl/blob/main/docs/architecture.md) and [roadmap](https://github.com/NoBoringPanda/reportl/blob/main/docs/roadmap.md).
+The [large-report benchmark](https://github.com/NoBoringPanda/reportl/blob/main/docs/performance.md) covers construction,
 source generation, compilation and memory use.
 
 MIT licensed.
@@ -148,8 +148,8 @@ report.add_text("All three stations are back in service.")
 report.create_report()
 ```
 
-Compare `uv run sample` with
-`uv run sample --template brief --output-dir build/sample-brief`.
+Compare `uv run reportl-sample` with
+`uv run reportl-sample --template brief --output-dir build/sample-brief`.
 Both styles are bundled with the core package.
 
 ## Themes
@@ -217,15 +217,15 @@ numerals, or `None` to hide numbers. Hiding the first page's running
 elements preserves page counts and margins. Put a logo on either edge
 of the header or footer, for example `position="footer-right"`. Its box
 uses points and shrinks to fit the page, preserving the image's proportions.
-The [sample](src/reportl/sample.py) writes its own SVG.
+The [sample](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py) writes its own SVG.
 
 ## Custom Typst libraries
 
 Use `Prelude.from_file("company.typ")` as a prelude for shared settings.
 To override test functions, pass
 `document_factory=lambda: Prelude.from_file("company.typ")`. See the
-[extension guide](docs/customization.md) and
-[field inspection example](examples/custom_library.py).
+[extension guide](https://github.com/NoBoringPanda/reportl/blob/main/docs/customization.md) and
+[field inspection example](https://github.com/NoBoringPanda/reportl/blob/main/examples/custom_library.py).
 
 ## Contents and bookmarks
 
@@ -261,7 +261,7 @@ the charts in Typst. Install with `pip install reportl` to let Typst
 download pinned chart packages on first use and reuse its cache.
 
 Install `pip install "reportl[offline]"` to include all built-in chart
-dependencies. For disconnected upgrades, [prepare a wheelhouse](docs/installation.md#install-on-a-disconnected-machine)
+dependencies. For disconnected installations, [prepare a wheelhouse](https://github.com/NoBoringPanda/reportl/blob/main/docs/installation.md#install-on-a-disconnected-machine)
 first. Both reporters accept the same keyword-only option.
 
 ```python
@@ -285,9 +285,9 @@ incompatible or damaged bundles. Run
 `pip install --force-reinstall "reportl[offline]"` to repair the installation.
 The selected package mode also applies to chart imports when you pass
 `compile_pdf=False`. With the bundle selected, the source imports `@reportl`
-and can be [compiled offline](docs/architecture.md#charts).
+and can be [compiled offline](https://github.com/NoBoringPanda/reportl/blob/main/docs/architecture.md#charts).
 
-Use the [sample](docs/installation.md#verify-the-installation-with-the-sample)
+Use the [sample](https://github.com/NoBoringPanda/reportl/blob/main/docs/installation.md#verify-the-installation-with-the-sample)
 to compare modes and inspect the generated Typst imports.
 
 ### Plotting examples
@@ -331,7 +331,7 @@ report.create_report()
 - Set `max_points=500` to reduce dense lines before serialization. Each line
   retains its endpoints and local minima and maxima in consecutive groups
   of observations. Other plot types keep all points. The default keeps all
-  samples. See [the sample](src/reportl/sample.py) for all four chart types.
+  samples. See [the sample](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py) for all four chart types.
 
 ## Images and figures
 
@@ -352,4 +352,4 @@ there when the report is compiled. Pass `height="4cm"` alone or with a
 width to `add_image()` or `Image`. With both bounds, the whole image fits
 inside the box without stretching. `add_figure()` can also wrap any custom
 `TypstContent`. Captions and dimensions accept trusted Typst syntax.
-The [sample](src/reportl/sample.py) includes a self-contained SVG example.
+The [sample](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py) includes a self-contained SVG example.

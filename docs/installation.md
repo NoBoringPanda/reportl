@@ -79,10 +79,10 @@ The chart content should match. The online source imports Lilaq from
 `@preview/lilaq:`, and Typst can reuse packages after the cache is warm.
 Separate output directories keep both PDFs and both sources for comparison.
 
-From a checkout, `uv run sample` uses auto mode and writes to
+From a checkout, `uv run reportl-sample` uses auto mode and writes to
 `build/sample`. For offline mode, follow the
 [bundle preparation instructions](../CONTRIBUTING.md#preparing-chart-packages)
-before running `uv run --locked --extra offline sample --package-mode offline`.
+before running `uv run --locked --extra offline reportl-sample --package-mode offline`.
 
 ### Try the chart-free example
 

@@ -5,6 +5,21 @@ description = "Verified Typst chart dependencies for reportl"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT AND (MIT OR Apache-2.0)"
+license-files = ["LICENSE.txt"]
+keywords = ["typst", "pdf", "reporting", "charts", "offline"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Text Processing :: Markup",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Homepage = "https://github.com/NoBoringPanda/reportl"
+Repository = "https://github.com/NoBoringPanda/reportl"
+Documentation = "https://github.com/NoBoringPanda/reportl/blob/main/docs/installation.md"
+Issues = "https://github.com/NoBoringPanda/reportl/issues"
+Changelog = "https://github.com/NoBoringPanda/reportl/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling>=1.27"]

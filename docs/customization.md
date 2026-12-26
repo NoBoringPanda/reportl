@@ -55,7 +55,7 @@ Run `uv run python examples/custom_library.py` from the checkout. The
 a [field-note library](../src/reportl/typst/field-notes.typ). Inspect
 `build/examples/field-notes.pdf` to see the equipment note and diagnostic
 using the same green rule. To try it on all four diagnostic types, run
-`uv run sample --style-file src/reportl/typst/field-notes.typ --output-dir build/field`.
+`uv run reportl-sample --style-file src/reportl/typst/field-notes.typ --output-dir build/field`.
 
 `Prelude.from_file()` reads UTF-8 once and appends a newline when needed.
 The saved source contains the definitions. Relative paths in Typst

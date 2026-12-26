@@ -1,12 +1,13 @@
 """Run with isolated interpreters in a fresh directory outside the checkout."""
 
 import os
+import subprocess
 import sys
 import tarfile
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from importlib import util
+from importlib import metadata, util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,12 +27,30 @@ def inspect_archives() -> None:
     (core,) = dist.glob("reportl-*.whl")
     (companion,) = dist.glob("reportl_typst_packages-*.whl")
     (source,) = dist.glob("reportl-*.tar.gz")
+    assert "reportl-sample" in metadata.distribution("reportl").entry_points.names
+    command = Path(sys.executable).parent / (
+        "reportl-sample.exe" if os.name == "nt" else "reportl-sample"
+    )
+    subprocess.run(
+        [command, "--report", "operations", "--output-dir", "cli"], check=True
+    )
+    assert Path("cli/operations.pdf").read_bytes().startswith(b"%PDF-")
     with zipfile.ZipFile(core) as wheel, tarfile.open(source) as sdist:
+        assert not any(
+            Path(item).parts[1] in {".codex", ".github", ".vscode", "AGENTS.md"}
+            for item in sdist.getnames()
+            if len(Path(item).parts) > 1
+        )
         for files in (wheel.namelist(), sdist.getnames()):
             for name in ("report", "pages", "field-notes", "lab", "brief"):
                 assert any(n.endswith(f"reportl/typst/{name}.typ") for n in files)
             assert any(n.endswith("reportl/py.typed") for n in files)
             assert not any("/bundle/" in n or "/typst/packages/" in n for n in files)
+    for artifact in (core, companion):
+        with zipfile.ZipFile(artifact) as wheel:
+            assert any(
+                n.endswith(".dist-info/licenses/LICENSE.txt") for n in wheel.namelist()
+            )
     with zipfile.ZipFile(companion) as wheel:
         assert "reportl_typst_packages/bundle/inventory.json" in wheel.namelist()
         for name in ("lilaq", "zero", "tiptoe", "elembic"):
