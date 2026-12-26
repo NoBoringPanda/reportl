@@ -6,7 +6,7 @@ from ._reporter import Prelude
 
 
 def _template(name: str) -> Prelude:
-    path = files("reportl").joinpath("typst").joinpath(name)
+    path = files("reportl").joinpath("typst").joinpath("templates").joinpath(name)
     return Prelude(path.read_text(encoding="utf-8"))
 
 

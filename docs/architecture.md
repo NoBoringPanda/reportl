@@ -41,7 +41,7 @@ See the [extension guide](customization.md) and
 [custom library example](../examples/custom_library.py) for a reusable
 component, inlined styles and test function overrides.
 
-`TestReporter` embeds the bundled `report.typ` for offline rendering of the
+`TestReporter` embeds the bundled `typst/components/test-report.typ` for offline rendering of the
 summary, verdicts and diagnostic messages. Each `create_report()` counts the
 verdict components in the ordered content list. Diagnostics never contribute.
 The first present status in `ERROR > FAIL > INCONCLUSIVE > NONE > PASS` wins,
@@ -51,7 +51,7 @@ results that passed from the five counts, with `N/A` for a zero denominator.
 
 ## Theme settings
 
-The packaged `lab.typ` and `brief.typ` templates use set and show-set rules
+The packaged templates in `typst/templates/` (Lab and Brief) use set and show-set rules
 on native Typst elements, preserving navigation and table semantics. They
 are opt-in document factories. The sample selects the lab factory by default.
 
@@ -68,7 +68,7 @@ charts and themes use the same validated color and string serialization.
 
 ## Running page elements
 
-An optional `PageLayout` embeds `typst/pages.typ` after the document settings.
+An optional `PageLayout` embeds `typst/components/pages.typ` after the document settings.
 Its contextual show rule reads the paper dimensions and resolves the horizontal
 [page margins](https://typst.app/docs/reference/layout/page/), including relative
 and inside/outside values. It measures the header and footer grids at that
@@ -129,7 +129,7 @@ typst compile --package-path "$root" test-report.pdf.typ test-report.pdf
 This guarantee covers built-in charts only. Custom content, preludes and
 raw Typst can import other packages and need separate network isolation.
 
-The core contains report.typ and generated pins. The companion contains
+The core contains the Typst components, templates and generated pins. The companion contains
 Lilaq, Tiptoe, Zero and Elembic with their manifests and license notices.
 [The dependency manifest](../packages/dependencies.toml) controls the
 versions and archive checksums. See [bundle preparation](../CONTRIBUTING.md#preparing-chart-packages)

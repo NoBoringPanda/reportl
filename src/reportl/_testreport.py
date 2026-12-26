@@ -35,7 +35,12 @@ class TestReportPrelude(Prelude):
     """Typst definitions for test report verdicts and diagnostic callouts."""
 
     def __init__(self, theme: Theme | None = None) -> None:
-        template = files("reportl").joinpath("typst").joinpath("report.typ")
+        template = (
+            files("reportl")
+            .joinpath("typst")
+            .joinpath("components")
+            .joinpath("test-report.typ")
+        )
         source = template.read_text(encoding="utf-8")
         if theme is not None:
             for name, style, palette in (

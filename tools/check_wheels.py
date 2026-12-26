@@ -41,10 +41,18 @@ def inspect_archives() -> None:
             for item in sdist.getnames()
             if len(Path(item).parts) > 1
         )
-        for files in (wheel.namelist(), sdist.getnames()):
-            for name in ("report", "pages", "field-notes", "lab", "brief"):
-                assert any(n.endswith(f"reportl/typst/{name}.typ") for n in files)
-            assert any(n.endswith("reportl/py.typed") for n in files)
+        source_files = {name.partition("/")[2] for name in sdist.getnames()}
+        assert "examples/templates/field-notes.typ" in source_files
+        for prefix, files in (("", set(wheel.namelist())), ("src/", source_files)):
+            for path in (
+                "typst/components/pages.typ",
+                "typst/components/test-report.typ",
+                "typst/templates/lab.typ",
+                "typst/templates/brief.typ",
+                "py.typed",
+            ):
+                required = f"{prefix}reportl/{path}"
+                assert required in files, f"Missing {required}"
             assert not any("/bundle/" in n or "/typst/packages/" in n for n in files)
     for artifact in (core, companion):
         with zipfile.ZipFile(artifact) as wheel:

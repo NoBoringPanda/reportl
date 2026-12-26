@@ -11,17 +11,57 @@ Browse the [API reference](https://github.com/NoBoringPanda/reportl/blob/main/CO
 classes, methods and sample builders. The CI artifact `api-reference`
 contains a searchable copy that opens locally from `index.html`.
 
-After installation, run `reportl-sample` to generate a test report.
-From a checkout, run `uv sync --locked` and `uv run reportl-sample` to generate
-`build/sample/test-report.pdf` and its adjacent `test-report.pdf.typ`. The sample
-shows an acceptance decision, test results, diagnostics, bench diagrams
-and all four built-in chart types. The [simple example](https://github.com/NoBoringPanda/reportl/blob/main/examples/simple_example.py)
-uses the same [report builder](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py).
+## One inspection, three layouts
 
-Run `uv run reportl-sample --report operations` for a second, chart-free example.
-It writes a one-page lighting trial brief to `build/sample/operations.pdf`.
-Both examples use fictional data and write a separate Typst source beside
-the PDF. Try `--typst-only` to inspect the markup without compiling it.
+Choose `Reporter` for a general document or `TestReporter` for automatic
+verdicts and a results summary. Both accept the same layout options.
+Here are excerpts from the same inspection rendered three ways.
+
+| Default | Lab | Brief |
+| --- | --- | --- |
+| ![Plain headings and a grid table](https://raw.githubusercontent.com/NoBoringPanda/reportl/main/docs/images/default.png) | ![Numbered blue headings and striped rows](https://raw.githubusercontent.com/NoBoringPanda/reportl/main/docs/images/lab.png) | ![Unnumbered headings with warm accents and a compact table](https://raw.githubusercontent.com/NoBoringPanda/reportl/main/docs/images/brief.png) |
+| Omit `document_factory` | `document_factory=lab_template` | `document_factory=brief_template` |
+
+From a checkout, run `uv sync --locked` and then
+`uv run python -m examples.templates`. Open the three PDFs in
+`build/examples/`. Each uses the same [inspection function](https://github.com/NoBoringPanda/reportl/blob/main/examples/getting_started.py).
+
+```python
+from pathlib import Path
+from examples.getting_started import add_inspection
+from reportl import Reporter, brief_template, lab_template
+
+folder = Path("build/examples")
+folder.mkdir(parents=True, exist_ok=True)
+for name, template in [
+    ("default", None),
+    ("lab", lab_template),
+    ("brief", brief_template),
+]:
+    report = Reporter(folder / f"{name}.pdf", document_factory=template)
+    add_inspection(report)
+    report.create_report()
+```
+
+### Seven runnable examples
+
+Follow the [walkthrough](https://github.com/NoBoringPanda/reportl/blob/main/examples/README.md) or start with any example.
+
+| Goal | Run from the repository root |
+| --- | --- |
+| 1. [Write a first report](https://github.com/NoBoringPanda/reportl/blob/main/examples/getting_started.py) | `uv run python -m examples.getting_started` |
+| 2. [Add test results](https://github.com/NoBoringPanda/reportl/blob/main/examples/checks.py) | `uv run python -m examples.checks` |
+| 3. [Plot graphs and charts](https://github.com/NoBoringPanda/reportl/blob/main/examples/charts.py) | `uv run python -m examples.charts` |
+| 4. [Place images and figures](https://github.com/NoBoringPanda/reportl/blob/main/examples/images.py) | `uv run python -m examples.images` |
+| 5. [Compare templates](https://github.com/NoBoringPanda/reportl/blob/main/examples/templates.py) | `uv run python -m examples.templates` |
+| 6. [Apply company branding](https://github.com/NoBoringPanda/reportl/blob/main/examples/branding.py) | `uv run python -m examples.branding` |
+| 7. [Define a custom Typst component](https://github.com/NoBoringPanda/reportl/blob/main/examples/custom_library.py) | `uv run python -m examples.custom_library` |
+
+Only the chart example may need a download on first use. See the [chart options](#charts).
+
+## Quick start with the installed package
+
+This standalone example needs only `reportl` and its dependencies.
 
 ```python
 from pathlib import Path
@@ -56,6 +96,21 @@ the full filename. If that name is too long for the filesystem, reportl
 uses a shorter `reportl-<hash>.typ` name. Use `result.source` to locate
 either file. Rendering the same PDF again replaces its source, even
 if compilation fails.
+
+## Full sample reports
+
+After installation, run `reportl-sample` to generate a test report.
+
+Run `uv run reportl-sample` from a checkout to generate
+`build/sample/test-report.pdf` and its adjacent `test-report.pdf.typ`. The sample
+shows an acceptance decision, test results, diagnostics, bench diagrams
+and all four built-in chart types. The [simple example](https://github.com/NoBoringPanda/reportl/blob/main/examples/simple_example.py)
+uses the same [report builder](https://github.com/NoBoringPanda/reportl/blob/main/src/reportl/sample.py).
+
+Run `uv run reportl-sample --report operations` for a second, chart-free example.
+It writes a one-page lighting trial brief to `build/sample/operations.pdf`.
+Both examples use fictional data and write a separate Typst source beside
+the PDF. Try `--typst-only` to inspect the markup without compiling it.
 
 To check isolation, run the example above in the sample output directory.
 Confirm that `measurements.pdf.typ` contains the measurements and
@@ -95,7 +150,7 @@ already take literal values. Keep code such as preludes and image width
 expressions trusted.
 
 
-See the [example](https://github.com/NoBoringPanda/reportl/blob/main/examples/simple_example.py), [contribution guide](https://github.com/NoBoringPanda/reportl/blob/main/CONTRIBUTING.md),
+See the [walkthrough](https://github.com/NoBoringPanda/reportl/blob/main/examples/README.md), [contribution guide](https://github.com/NoBoringPanda/reportl/blob/main/CONTRIBUTING.md),
 [architecture](https://github.com/NoBoringPanda/reportl/blob/main/docs/architecture.md) and [roadmap](https://github.com/NoBoringPanda/reportl/blob/main/docs/roadmap.md).
 The [large-report benchmark](https://github.com/NoBoringPanda/reportl/blob/main/docs/performance.md) covers construction,
 source generation, compilation and memory use.
@@ -132,6 +187,8 @@ at `NONE`. Overrides leave the statistics unchanged. Use `add_warning`, `add_inf
 like verdict descriptions.
 
 ## Report templates
+
+To build your own style, see [which Typst files to copy](https://github.com/NoBoringPanda/reportl/blob/main/docs/customization.md#where-to-start-with-typst).
 
 Use the built-in document factories with either reporter. `lab_template`
 numbers headings and adds blue rules and alternating table rows.

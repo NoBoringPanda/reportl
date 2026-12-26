@@ -315,7 +315,12 @@ class _PageSettings:
 
     def get_content_string(self) -> str:
         layout = self.layout
-        template = files("reportl").joinpath("typst").joinpath("pages.typ")
+        template = (
+            files("reportl")
+            .joinpath("typst")
+            .joinpath("components")
+            .joinpath("pages.typ")
+        )
         options = [
             f"header: {string(layout.header)}",
             f"footer: {string(layout.footer)}",
