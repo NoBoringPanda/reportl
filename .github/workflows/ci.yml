@@ -1,0 +1,121 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked ty check
+      - run: uv run --locked --group release --group docs pytest tests/test_release.py tests/test_api_docs.py
+      - run: uv run --locked --group docs pdoc --docformat google --no-show-source -o build/api reportl reportl.sample
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-reference
+          path: build/api
+          retention-days: 14
+          if-no-files-found: error
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - run: uv run --locked pytest --cov=reportl --cov-report=term-missing --cov-report=xml --basetemp="${RUNNER_TEMP}/reportl-tests"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: visual-differences-${{ matrix.python }}
+          path: |
+            ${{ runner.temp }}/reportl-tests/test_pdf_pages*/*-actual.png
+            ${{ runner.temp }}/reportl-tests/test_pdf_pages*/*-diff.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.python == '3.15'
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 14
+
+  build:
+    needs: [quality, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv run --locked python packages/prepare.py
+      - run: git diff --exit-code -- src/reportl/_pins.py
+      - name: Compile the samples and compare every PDF page offline
+        run: uv run --locked --extra offline pytest tests/test_charts.py tests/test_sample.py tests/test_visual.py --basetemp="${RUNNER_TEMP}/reportl-render"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: visual-differences-offline
+          path: |
+            ${{ runner.temp }}/reportl-render/test_pdf_pages*/*-actual.png
+            ${{ runner.temp }}/reportl-render/test_pdf_pages*/*-diff.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - run: uv build
+      - run: uv build packages --wheel --out-dir dist
+      - run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distributions
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+
+  install:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distributions
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15'
+          enable-cache: false
+      - name: Verify clean installations and compare chart pages
+        shell: bash
+        run: bash tools/check_install.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: chart-comparison-${{ matrix.os }}
+          path: build/comparison/
+          retention-days: 14
+          if-no-files-found: error

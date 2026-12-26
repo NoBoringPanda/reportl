@@ -1,0 +1,76 @@
+[project]
+name = "reportl"
+version = "0.1.0"
+description = "Small library to generate reports."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE.txt"]
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=3.1.2",
+    "typst>=0.15.2",
+]
+
+[project.optional-dependencies]
+offline = ["reportl-typst-packages==0.1.0"]
+
+[project.scripts]
+sample = "reportl.sample:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+docs = ["pdoc>=16,<17"]
+release = ["python-semantic-release==10.7.0"]
+dev = [
+    "pillow>=12",
+    "pre-commit>=4.7.0",
+    "pypdf>=6",
+    "pypdfium2>=5.16,<6",
+    "pytest>=9.2.0",
+    "pytest-cov",
+    "reportl-dev",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+
+[tool.uv.sources]
+reportl-typst-packages = { path = "packages", editable = true }
+reportl-dev = { path = "tools/reportl-dev" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+collect_imported_tests = false
+
+[tool.hatch.build]
+exclude = ["/packages/reportl_typst_packages/bundle"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reportl"]
+
+[tool.ruff.lint]
+extend-select = ["I", "D2", "D3", "D4"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.semantic_release]
+commit_parser = "conventional"
+tag_format = "v{version}"
+allow_zero_version = true
+major_on_zero = false
+version_toml = ["pyproject.toml:project.version"]
+
+[tool.semantic_release.branches.main]
+match = "^main$"
+
+[tool.semantic_release.changelog]
+mode = "update"
+template_dir = "tools/release_templates"
+insertion_flag = "<!-- version list -->"
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"

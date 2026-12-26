@@ -1,0 +1,17 @@
+[project]
+name = "reportl-typst-packages"
+version = "0.1.0"
+description = "Verified Typst chart dependencies for reportl"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT AND (MIT OR Apache-2.0)"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["reportl_typst_packages"]
+artifacts = ["reportl_typst_packages/bundle/**"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]

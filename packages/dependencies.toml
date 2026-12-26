@@ -1,0 +1,28 @@
+[elembic]
+version = "1.1.1"
+url = "https://packages.typst.org/preview/elembic-1.1.1.tar.gz"
+sha256 = "e3a8ec6b2ad5f43d93ae31dd5742de7256c57719675636179cd818f26ca7bb88"
+entrypoint = "src/lib.typ"
+license = "MIT OR Apache-2.0"
+
+[lilaq]
+version = "0.7.0"
+url = "https://packages.typst.org/preview/lilaq-0.7.0.tar.gz"
+sha256 = "a9bfc3138524804087015eaa87864831b52ac14bbf6cf9c8226e93144f99f2f2"
+entrypoint = "src/lilaq.typ"
+license = "MIT"
+
+[tiptoe]
+version = "0.4.0"
+url = "https://packages.typst.org/preview/tiptoe-0.4.0.tar.gz"
+sha256 = "1be772c335902a7554b5164a5a4145bfd886867ac1b26478b74d5e4bf9eb6b3f"
+entrypoint = "src/tiptoe.typ"
+license = "MIT"
+
+[zero]
+version = "0.7.1"
+url = "https://packages.typst.org/preview/zero-0.7.1.tar.gz"
+sha256 = "1ba20eb40b859c9d6221a6b05d7eb94eb23203c749f74b48814ed2e64d4771e0"
+entrypoint = "src/zero.typ"
+license = "MIT"
+

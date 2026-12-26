@@ -1,0 +1,82 @@
+name: Prepare release
+on:
+  workflow_dispatch:
+    inputs:
+      prepare:
+        description: Open a release PR (leave unchecked for preview)
+        type: boolean
+        default: false
+      first:
+        description: I verified no release ever shipped and reviewed the initial 0.2.0 notes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ -z "$(git tag -l 'v[0-9]*')" ]]; then
+            releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq length)
+            test "$releases" = 0
+            status=$(curl -sS -o /dev/null -w '%{http_code}' https://pypi.org/pypi/reportl/json)
+            test "$status" = 404
+          fi
+      - name: Preview or stage release
+        id: release
+        env:
+          FIRST: ${{ inputs.first }}
+          PREPARE: ${{ inputs.prepare }}
+        run: |
+          args=()
+          if [[ "$FIRST" == true || ( "$PREPARE" == false && -z "$(git tag -l 'v[0-9]*')" ) ]]; then
+            args+=(--first)
+          fi
+          if [[ "$PREPARE" == true ]]; then args+=(--prepare); fi
+          uv run --locked --group release python tools/release.py "${args[@]}"
+      - name: Verify release and isolated wheels
+        if: inputs.prepare && steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git diff --cached --check
+          git diff --cached
+          uv sync --locked
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked ty check
+          uv run --locked python packages/prepare.py
+          git diff --exit-code
+          uv run --locked --extra offline --group release pytest
+          dist=$(mktemp -d)
+          uv build --out-dir "$dist"
+          uv build packages --wheel --out-dir "$dist"
+          uvx twine check --strict "$dist"/*
+          uv run --locked python tools/check_release.py "$dist" "v$VERSION"
+          bash tools/check_install.sh "$dist"
+      - name: Push release branch and open or reuse PR
+        if: inputs.prepare && steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          BASE: ${{ steps.release.outputs.base }}
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+        run: bash tools/release_pr.sh
