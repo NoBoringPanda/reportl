@@ -288,18 +288,24 @@ Publish the verified companion wheel before the corresponding core release.
 ## Rehearsing on TestPyPI
 
 Use the **TestPyPI rehearsal** workflow on `main` after merging the release
-PR. Enter the core version without a leading `v`. The build checks the
-changelog and both wheels before a separate job uploads to TestPyPI.
+PR. Enter the core version without a leading `v`. Select
+**include_companion** for the first upload or a new companion version.
+Each upload job receives only its own files. If the companion upload
+fails, the core upload is blocked.
 The test workflow has no production destination.
 
 Register each distribution separately under the account's publishing
 settings on each index. Use owner `NoBoringPanda` and repository `reportl`.
 
-| Index | Workflow filename | GitHub environment |
-| --- | --- | --- |
-| TestPyPI | `testpypi.yml` | `testpypi` |
-| PyPI | `pypi.yml` (reserved for manual production publication) | `pypi` |
+Pending projects cannot share the same repository, workflow and
+environment on one index. Give each package its own environment.
 
+| Index | Workflow filename | reportl-typst-packages | reportl |
+| --- | --- | --- | --- |
+| TestPyPI | `testpypi.yml` | `testpypi` | `testpypi-core` |
+| PyPI | `pypi.yml` | `pypi` | `pypi-core` |
+
+The production filename is reserved for a separate manual workflow.
 Keep the environments restricted to `main`. Require maintainer approval
 for production. TestPyPI and PyPI have separate accounts and permissions.
 Before uploading, check both projects for an existing version. File names
