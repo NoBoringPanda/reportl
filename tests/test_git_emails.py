@@ -42,6 +42,17 @@ def test_git_email_hooks(tmp_path: Path, role: str) -> None:
     del env[key]
     run(*commit)
     run("git", "push", "origin", "HEAD:refs/heads/topic")
+    # A new destination must not inherit origin's exemption for legacy commits.
+    run("git", "init", "--bare", "public.git")
+    run("git", "remote", "add", "public", "public.git")
+    run("git", "push", "public", "HEAD:refs/heads/topic", blocked=True)
+    run("git", "push", "./public.git", "HEAD:refs/heads/topic", blocked=True)
+    # The named remote can fetch from one repository and push to another.
+    run("git", "remote", "set-url", "--push", "origin", "public.git")
+    run("git", "push", "origin", "HEAD:refs/heads/other", blocked=True)
+    run("git", "config", "--unset", "remote.origin.pushurl")
+    # An already published main is a valid baseline even without a tracking ref.
+    run("git", "push", "./remote.git", "HEAD:refs/heads/other")
     # Simulate importing a commit created outside the hooks.
     env[key] = "private@example.org"
     run("git", "-c", "core.hooksPath=empty-hooks", *commit[1:])
@@ -51,3 +62,7 @@ def test_git_email_hooks(tmp_path: Path, role: str) -> None:
     run("git", "push", "origin", "HEAD:refs/heads/new", blocked=True)
     run(sys.executable, str(CHECK), "origin/main", "HEAD", blocked=True)
     run("git", "push", "origin", "--delete", "topic")
+    # Full history checks still allow a clean first push.
+    run("git", "switch", "--orphan", "clean")
+    run(*commit)
+    run("git", "push", "public", "HEAD:refs/heads/main")

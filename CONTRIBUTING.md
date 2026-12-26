@@ -21,8 +21,11 @@ python3 tools/check_git_emails.py --install
 
 The local hooks require Python 3 on PATH. They check the effective Git
 identities before committing and the actual commit metadata before pushing,
-including rebased or imported commits. New branches are checked against
-`origin/main`. The installer leaves existing custom hooks in place and
+including rebased or imported commits. For a new branch, the hook queries
+`main` at the actual push URL. For an existing branch it uses the branch's
+current remote tip. If the destination has no baseline or Git cannot
+verify it locally, the hook checks the full history reachable from the
+pushed commit. The installer leaves existing custom hooks in place and
 stops on a conflict. CI checks the commits added by each PR or main push.
 Install the hooks before working because CI runs after publication.
 
