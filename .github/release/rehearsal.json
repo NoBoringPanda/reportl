@@ -1,9 +1,0 @@
-{
-  "source": "c3385b849aea29a6c109267b77966d65acbe4b1f",
-  "test_run": 51993559810,
-  "sha256": {
-    "reportl_typst_packages-0.1.0-py3-none-any.whl": "7886956f96e50c336cd4ba952afca225f40a3c500e7cdac8ae1922e1464f095d",
-    "reportl-0.2.0-py3-none-any.whl": "f70f3305ec39854d6b008663be40508a9265da0df2f0d1f96a773ca200fe184f",
-    "reportl-0.2.0.tar.gz": "5f09a3ef9c0bd6156d800b500fbe798534a742e8665eb924ec81d09e9496bd31"
-  }
-}
