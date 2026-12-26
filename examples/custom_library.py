@@ -5,7 +5,7 @@ from pathlib import Path
 
 from reportl import Prelude, Report, TestReporter, TypstContent, plain_text
 
-LIBRARY = Path(__file__).resolve().parents[1] / "src/reportl/typst/field-notes.typ"
+LIBRARY = Path(__file__).resolve().parent / "templates/field-notes.typ"
 
 
 def field_document() -> TypstContent:

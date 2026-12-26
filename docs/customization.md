@@ -1,5 +1,8 @@
 # Customizing a report
 
+Start with the [seven runnable examples](../examples/README.md) to compare
+layouts on the same inspection and try a company logo.
+
 Pick the smallest extension that owns the setting you need. Both reporters
 accept the same document hooks.
 
@@ -23,6 +26,25 @@ add your own rules after the lab template, return
 `Prelude(lab_template().get_content_string() + "#set par(justify: true)\n")`
 from a factory. Later Typst rules can override earlier theme and prelude
 settings. Neither built-in factory sets the running header or footer.
+
+## Where to start with Typst
+
+| Goal | Files |
+| --- | --- |
+| Make a new document style | Copy [Lab](../src/reportl/typst/templates/lab.typ) or [Brief](../src/reportl/typst/templates/brief.typ) into your project. |
+| Define a custom block or override diagnostics | Adapt [field-notes.typ](../examples/templates/field-notes.typ) alongside [its Python example](../examples/custom_library.py). |
+| Understand the built-in components | [test-report.typ](../src/reportl/typst/components/test-report.typ) renders test results. [pages.typ](../src/reportl/typst/components/pages.typ) handles running headers and footers. |
+
+For example, copy Lab to `company.typ` in your working directory and
+change `lab-ink` to a company color. Preview it with the existing sample.
+
+```sh
+uv run reportl-sample --report operations --style-file company.typ --output-dir build/company
+```
+
+Use the same file with either reporter by passing
+`document_factory=lambda: Prelude.from_file("company.typ")`. Keep your
+copy in your project so package upgrades leave your changes intact.
 
 ## Add metadata
 
@@ -52,10 +74,10 @@ applies a nonempty title or author after custom document metadata.
 
 Run `uv run python examples/custom_library.py` from the checkout. The
 [example](../examples/custom_library.py) pairs a Python observation with
-a [field-note library](../src/reportl/typst/field-notes.typ). Inspect
+a [field-note library](../examples/templates/field-notes.typ). Inspect
 `build/examples/field-notes.pdf` to see the equipment note and diagnostic
 using the same green rule. To try it on all four diagnostic types, run
-`uv run reportl-sample --style-file src/reportl/typst/field-notes.typ --output-dir build/field`.
+`uv run reportl-sample --style-file examples/templates/field-notes.typ --output-dir build/field`.
 
 `Prelude.from_file()` reads UTF-8 once and appends a newline when needed.
 The saved source contains the definitions. Relative paths in Typst
@@ -67,7 +89,7 @@ beside the output. Only load trusted code.
 ## Customize test-specific blocks
 
 A document factory can return a `Prelude` that redefines one or more
-functions after the bundled [test template](../src/reportl/typst/report.typ).
+functions after the bundled [test components](../src/reportl/typst/components/test-report.typ).
 Keep the positional arguments below. A function can save the original
 binding and call it from a wrapper.
 
