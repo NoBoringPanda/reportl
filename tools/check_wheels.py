@@ -42,9 +42,9 @@ def inspect_archives() -> None:
             if len(Path(item).parts) > 1
         )
         source_files = {name.partition("/")[2] for name in sdist.getnames()}
-        assert "examples/templates/field-notes.typ" in source_files
         for prefix, files in (("", set(wheel.namelist())), ("src/", source_files)):
             for path in (
+                "typst/field-notes.typ",
                 "typst/components/pages.typ",
                 "typst/components/test-report.typ",
                 "typst/templates/lab.typ",

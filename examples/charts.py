@@ -21,7 +21,8 @@ def add_charts(report: Reporter) -> None:
         xlabel="Time (min)",
         ylabel="Temperature (°C)",
         marker="o",
-        caption="Supply and return temperatures",
+        legend=False,
+        caption="Supply (lower blue line) and return (upper orange line)",
     )
     time = readings["Time (min)"].tolist()
     supply = readings["Supply (°C)"]

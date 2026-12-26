@@ -32,7 +32,7 @@ settings. Neither built-in factory sets the running header or footer.
 | Goal | Files |
 | --- | --- |
 | Make a new document style | Copy [Lab](../src/reportl/typst/templates/lab.typ) or [Brief](../src/reportl/typst/templates/brief.typ) into your project. |
-| Define a custom block or override diagnostics | Adapt [field-notes.typ](../examples/templates/field-notes.typ) alongside [its Python example](../examples/custom_library.py). |
+| Define a custom block or override diagnostics | Adapt [field-notes.typ](../src/reportl/typst/field-notes.typ) alongside [its Python example](../examples/custom_library.py). |
 | Understand the built-in components | [test-report.typ](../src/reportl/typst/components/test-report.typ) renders test results. [pages.typ](../src/reportl/typst/components/pages.typ) handles running headers and footers. |
 
 For example, copy Lab to `company.typ` in your working directory and
@@ -74,10 +74,10 @@ applies a nonempty title or author after custom document metadata.
 
 Run `uv run python examples/custom_library.py` from the checkout. The
 [example](../examples/custom_library.py) pairs a Python observation with
-a [field-note library](../examples/templates/field-notes.typ). Inspect
+a [field-note library](../src/reportl/typst/field-notes.typ). Inspect
 `build/examples/field-notes.pdf` to see the equipment note and diagnostic
 using the same green rule. To try it on all four diagnostic types, run
-`uv run reportl-sample --style-file examples/templates/field-notes.typ --output-dir build/field`.
+`uv run reportl-sample --style-file src/reportl/typst/field-notes.typ --output-dir build/field`.
 
 `Prelude.from_file()` reads UTF-8 once and appends a newline when needed.
 The saved source contains the definitions. Relative paths in Typst
