@@ -51,7 +51,8 @@ uv run python -m examples.charts
 
 Open `charts.pdf`. The [chart example](charts.py) reads the same
 [DataFrame](getting_started.py) as the inspection table. Pass column names
-to plot multiple series with a legend.
+to plot multiple series. The caption identifies the lines so the legend
+can stay hidden and leave the final reading visible.
 
 ```python
 report.add_line_chart(
@@ -61,7 +62,8 @@ report.add_line_chart(
     xlabel="Time (min)",
     ylabel="Temperature (°C)",
     marker="o",
-    caption="Supply and return temperatures",
+    legend=False,
+    caption="Supply (lower blue line) and return (upper orange line)",
 )
 ```
 
@@ -168,7 +170,7 @@ uv run python -m examples.custom_library
 Open `field-notes.pdf`. This [shorter inspection](custom_library.py)
 introduces a new kind of content, an `Observation` for Pump 3.
 The Python component escapes the asset and note with `plain_text()`.
-The [Typst library](templates/field-notes.typ) draws both the
+The [Typst library](../src/reportl/typst/field-notes.typ) draws both the
 observation and the built-in information box with a green rule.
 
 Change `field-ink` in the library and rerun the script to recolor both
