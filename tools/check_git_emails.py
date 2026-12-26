@@ -49,16 +49,46 @@ def _history(head: str, base: str | None) -> bool:
     return valid
 
 
-def _push() -> bool:
+def _destination_main(destination: str) -> str:
+    # Git supplies the actual push URL separately from the remote name. A
+    # tracking ref may be stale or may belong to a different fetch URL.
+    result = subprocess.run(
+        ["git", "ls-remote", "--refs", "--", destination, "refs/heads/main"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    match = re.fullmatch(
+        rb"([0-9a-f]{40}|[0-9a-f]{64})\trefs/heads/main", result.stdout.strip()
+    )
+    if result.returncode or not match:
+        return ""
+    return match[1].decode("ascii")
+
+
+def _has_commit(oid: str) -> bool:
+    result = subprocess.run(
+        ["git", "--no-replace-objects", "cat-file", "-e", f"{oid}^{{commit}}"],
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _push(destination: str) -> bool:
     valid = True
+    main = None
     for line in sys.stdin:
         _, head, _, base = line.split()
         if not head.strip("0"):  # Ref deletion
             continue
         if not base.strip("0"):
-            # A new branch has no remote tip. Exclude published main history.
-            base = _git("branch", "-r", "--list", "origin/main", "--format=%(refname)")
-        if not _history(head, base):
+            if main is None:
+                main = _destination_main(destination)
+            base = main
+        # If we can't inspect the published commit, check all reachable commits.
+        if not _history(head, base if base and _has_commit(base) else None):
             valid = False
     return valid
 
@@ -88,7 +118,7 @@ def _main() -> bool:
     if hook == "prepare-commit-msg":
         return _check("Commit", _identity("AUTHOR"), _identity("COMMITTER"))
     if hook == "pre-push":
-        return _push()
+        return _push(sys.argv[2])
     if sys.argv[1:] == ["--install"]:
         _install()
         return True
