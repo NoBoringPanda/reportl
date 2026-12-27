@@ -1,14 +1,27 @@
 """Types and helpers for generating test reports."""
 
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from enum import Enum
 from importlib.resources import files
 from pathlib import Path
 
 from ._packages import PackageMode
 from ._page import PageLayout
-from ._reporter import Prelude, Report, Reporter, TypstContent
+from ._reporter import (
+    Content,
+    Prelude,
+    Report,
+    Reporter,
+    Text,
+    TypstContent,
+    _Component,
+    _fragments,
+    _text_chunks,
+    _uses_chart,
+    _Wrapper,
+)
+from ._stream import SourceStream
 from ._theme import Theme
 from ._typst import color, string
 
@@ -77,22 +90,55 @@ class TestReportDocument:
         return content
 
 
-class _VerdictContent:
-    def __init__(self, verdict: Verdict | str, text: str):
+class _TestPrelude(_Wrapper):
+    def __init__(self, defaults: str, custom: Content | None, theme: Theme | None):
+        self.defaults = defaults
+        self.custom = custom
+        self.template = TestReportPrelude(theme)
+
+    @property
+    def wrapped_content(self) -> Content | None:
+        return self.custom
+
+    def get_content_string(self) -> str:
+        # Deferred charts use their own batched string renderer.
+        if isinstance(self.custom, TypstContent):
+            return (
+                self.defaults
+                + self.custom.get_content_string()
+                + "\n"
+                + self.template.get_content_string()
+            )
+        return super().get_content_string()
+
+    def iter_content(self) -> Iterator[str]:
+        yield self.defaults
+        if self.custom is not None:
+            yield from _fragments(self.custom)
+        yield "\n"
+        yield self.template.get_content_string()
+
+
+class _VerdictContent(_Component):
+    def __init__(self, verdict: Verdict | str, text: Text):
         self.verdict = Verdict(verdict)
         self.text = text
 
-    def get_content_string(self) -> str:
-        return f'#report-verdict("{self.verdict.value}", [{self.text}])\n'
+    def iter_content(self) -> Iterator[str]:
+        yield f'#report-verdict("{self.verdict.value}", ['
+        yield from _text_chunks(self.text)
+        yield "])\n"
 
 
-class _CalloutContent:
-    def __init__(self, kind: str, text: str):
+class _CalloutContent(_Component):
+    def __init__(self, kind: str, text: Text):
         self.kind = kind
         self.text = text
 
-    def get_content_string(self) -> str:
-        return f'#report-callout("{self.kind}", [{self.text}])\n'
+    def iter_content(self) -> Iterator[str]:
+        yield f'#report-callout("{self.kind}", ['
+        yield from _text_chunks(self.text)
+        yield "])\n"
 
 
 class _SummaryContent:
@@ -112,6 +158,9 @@ class _SummaryContent:
 
     def update(self, verdicts: Iterable[Verdict], override: Verdict | None) -> None:
         self.counts = Counter(verdicts)
+        self.finish(override)
+
+    def finish(self, override: Verdict | None) -> None:
         self.status = (
             override
             if override is not None
@@ -157,12 +206,13 @@ class TestReporter(Reporter):
         self,
         report_file: Path,
         *,
+        streaming: bool = False,
         package_mode: PackageMode = PackageMode.AUTO,
         title: str = "",
         author: str = "",
         final_verdict: Verdict | str | None = None,
-        prelude: Prelude | None = None,
-        document_factory: Callable[[], TypstContent] | None = None,
+        prelude: Content | None = None,
+        document_factory: Callable[[], Content] | None = None,
         bookmark_depth: int | None = None,
         theme: Theme | None = None,
         page_layout: PageLayout | None = None,
@@ -171,6 +221,9 @@ class TestReporter(Reporter):
 
         Args:
             report_file: Destination PDF path in an existing directory.
+            streaming: Consume additions immediately and publish once.
+                Use a with block or close() to discard unfinished work.
+                Defaults to deferred rendering.
             package_mode: Chart package policy. AUTO prefers the installed
                 bundle and otherwise allows Typst to fetch uncached packages.
             title: Trusted Typst markup for the summary and document title.
@@ -201,6 +254,7 @@ class TestReporter(Reporter):
             ValueError: If package_mode or final_verdict is unknown, or
                 bookmark_depth is neither a nonnegative integer nor None.
             TypeError: If the factory result lacks the content interface.
+            OSError: If streaming cannot open or write the temporary file.
         """
         defaults = '#set page(paper: "a4")\n'
         if page_layout is None:
@@ -208,12 +262,21 @@ class TestReporter(Reporter):
                 '#set page(paper: "a4", numbering: "1", '
                 "header: context [#text(size: 8pt, fill: gray)[#document.title #h(1fr) #datetime.today().display()]])\n"
             )
-        custom = prelude.get_content_string() if prelude is not None else ""
-        test_prelude = Prelude(
-            defaults + custom + "\n" + TestReportPrelude(theme).get_content_string()
+        self._final_verdict = (
+            Verdict(final_verdict) if final_verdict is not None else None
         )
+        if streaming or _uses_chart(prelude):
+            test_prelude = _TestPrelude(defaults, prelude, theme)
+        else:
+            if prelude is not None and not isinstance(prelude, TypstContent):
+                raise TypeError("Default mode requires a TypstContent prelude")
+            custom = prelude.get_content_string() if prelude is not None else ""
+            test_prelude = Prelude(
+                defaults + custom + "\n" + TestReportPrelude(theme).get_content_string()
+            )
         super().__init__(
             report_file,
+            streaming=streaming,
             package_mode=package_mode,
             bookmark_depth=bookmark_depth,
             theme=theme,
@@ -224,27 +287,37 @@ class TestReporter(Reporter):
         )
         if document_factory is not None and (title or author):
             self.add_custom_content(TestReportDocument(title, author))
-        self._final_verdict = (
-            Verdict(final_verdict) if final_verdict is not None else None
-        )
         self._summary_content = _SummaryContent(title, author)
-        self.add_custom_content(self._summary_content)
+        if self._stream:
+            self._summary_offset = self._stream.file.tell()
+        else:
+            self.add_custom_content(self._summary_content)
 
-    def add_verdict(self, verdict: Verdict | str, text: str) -> None:
+    def _finish_stream(self, stream: SourceStream) -> None:
+        self._summary_content.finish(self._final_verdict)
+        stream.insert(
+            self._summary_offset, (self._summary_content.get_content_string(),)
+        )
+
+    def add_verdict(self, verdict: Verdict | str, text: Text) -> None:
         """Append an outcome counted once on each subsequent render.
 
         Args:
             verdict: Verdict member or its exact uppercase value.
-            text: Trusted Typst markup describing the result.
+            text: Trusted markup or chunks describing the result.
 
         Raises:
             ValueError: If verdict is unknown.
         """
-        self.add_custom_content(_VerdictContent(verdict, text))
+        item = _VerdictContent(verdict, self._text(text))
+        self.add_custom_content(item)
+        if self._stream:
+            self._summary_content.counts[item.verdict] += 1
 
     def create_report(self, *, compile_pdf: bool = True) -> Report:
         """Save the report with a summary of all verdicts added so far.
 
+        Streaming mode closes after a single publication.
         Set compile_pdf to False to save only the Typst source. Built-in
         chart imports use package_mode in either case.
 
@@ -257,45 +330,49 @@ class TestReporter(Reporter):
 
         Raises:
             OSError: If the Typst source cannot be written.
-            RuntimeError: If a required chart bundle is missing or invalid.
+            RuntimeError: If a required chart bundle is missing or invalid
+                or the stream has already closed.
             ValueError: If report content fails validation.
             typst.TypstError: If Typst cannot compile the document, for
                 example due to a missing logo or an oversized header. The
                 error includes the saved source path and any location,
                 excerpt and hints provided by Typst.
         """
-        verdicts = (c.verdict for c in self._contents if isinstance(c, _VerdictContent))
-        self._summary_content.update(verdicts, self._final_verdict)
+        if not self._stream:
+            verdicts = (
+                c.verdict for c in self._contents if isinstance(c, _VerdictContent)
+            )
+            self._summary_content.update(verdicts, self._final_verdict)
         return super().create_report(compile_pdf=compile_pdf)
 
-    def add_warning(self, text: str):
+    def add_warning(self, text: Text):
         """Append a warning callout without changing the summary.
 
         Args:
-            text: Trusted Typst markup. Use plain_text() for literal messages.
+            text: Trusted markup or chunks. Use plain_text() for literal messages.
         """
-        self.add_custom_content(_CalloutContent("warning", text))
+        self.add_custom_content(_CalloutContent("warning", self._text(text)))
 
-    def add_info(self, text: str):
+    def add_info(self, text: Text):
         """Append an informational callout without changing the summary.
 
         Args:
-            text: Trusted Typst markup. Use plain_text() for literal messages.
+            text: Trusted markup or chunks. Use plain_text() for literal messages.
         """
-        self.add_custom_content(_CalloutContent("info", text))
+        self.add_custom_content(_CalloutContent("info", self._text(text)))
 
-    def add_error(self, text: str):
+    def add_error(self, text: Text):
         """Append an error callout without changing the summary.
 
         Args:
-            text: Trusted Typst markup. Use plain_text() for literal messages.
+            text: Trusted markup or chunks. Use plain_text() for literal messages.
         """
-        self.add_custom_content(_CalloutContent("error", text))
+        self.add_custom_content(_CalloutContent("error", self._text(text)))
 
-    def add_trace(self, text: str):
+    def add_trace(self, text: Text):
         """Append a trace callout without changing the summary.
 
         Args:
-            text: Trusted Typst markup. Use plain_text() for literal messages.
+            text: Trusted markup or chunks. Use plain_text() for literal messages.
         """
-        self.add_custom_content(_CalloutContent("trace", text))
+        self.add_custom_content(_CalloutContent("trace", self._text(text)))

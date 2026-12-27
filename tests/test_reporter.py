@@ -48,13 +48,13 @@ class TestTypstContents:
 
         assert (
             t.get_content_string()
-            == "#table(columns: 3,table.header([a],[b],[c],)[1][4][7][2][5][8][3][6][9])"
+            == "#table(columns: 3,table.header([a],[b],[c],),[1],[4],[7],[2],[5],[8],[3],[6],[9])"
         )
 
     def test_mixed_numeric_table_preserves_id(self) -> None:
         frame = pandas.DataFrame({"ID": [9007199254740993], "V": [4.62]})
         assert Table(frame).get_content_string() == (
-            "#table(columns: 2,table.header([ID],[V],)[9007199254740993][4.62])"
+            "#table(columns: 2,table.header([ID],[V],),[9007199254740993],[4.62])"
         )
 
     @pytest.mark.parametrize(
@@ -62,7 +62,7 @@ class TestTypstContents:
         [
             (
                 pandas.DataFrame({"ID": [17, 18], "V": [4.96, 4.62]}),
-                "#table(columns: 2,table.header([ID],[V],)[17][4.96][18][4.62])",
+                "#table(columns: 2,table.header([ID],[V],),[17],[4.96],[18],[4.62])",
             ),
             (
                 pandas.DataFrame(
@@ -70,7 +70,7 @@ class TestTypstContents:
                     columns=["B", "A", "B"],
                     index=pandas.Index(["hidden"], name="row"),
                 ),
-                "#table(columns: 3,table.header([B],[A],[B],)[1][2][3])",
+                "#table(columns: 3,table.header([B],[A],[B],),[1],[2],[3])",
             ),
             (
                 pandas.DataFrame(
@@ -79,11 +79,11 @@ class TestTypstContents:
                         "V": [float("nan"), 4.62],
                     }
                 ),
-                "#table(columns: 2,table.header([ID],[V],)[7][nan][<NA>][4.62])",
+                "#table(columns: 2,table.header([ID],[V],),[7],[nan],[<NA>],[4.62])",
             ),
             (
                 pandas.DataFrame({"*Stadt*": ["München", ""], "°C": [17, "*18*"]}),
-                "#table(columns: 2,table.header([*Stadt*],[°C],)[München][17][][*18*])",
+                "#table(columns: 2,table.header([*Stadt*],[°C],),[München],[17],[],[*18*])",
             ),
             (
                 pandas.DataFrame(columns=["ID", "V"]),
@@ -103,7 +103,7 @@ class TestTypstContents:
         frame = pandas.DataFrame({"V": pandas.Series([4.62], dtype="float32")})
         assert (
             Table(frame).get_content_string()
-            == "#table(columns: 1,table.header([V],)[4.62])"
+            == "#table(columns: 1,table.header([V],),[4.62])"
         )
 
     def test_table_without_columns(self) -> None:

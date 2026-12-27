@@ -1,14 +1,17 @@
 """Plot numeric observations using Python sequences or DataFrame columns."""
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import partial
+from itertools import islice
 from math import isfinite
 from typing import Literal, TypedDict, Unpack, cast
 
 from pandas import DataFrame
 
 from . import _lilaq
+from ._chart_store import ChartStore, chart_store
 
 Values = Iterable[float]
 Scale = Literal["linear", "log"]
@@ -64,7 +67,8 @@ def _numbers(values: Values, name: str) -> list[float]:
 class Chart:
     """Combine series on shared axes using keyword-only settings.
 
-    All text is literal. Series methods copy the supplied values immediately.
+    All text is literal. By default, series methods copy values immediately.
+    Streaming charts defer input validation to their single render.
     Rendering checks colors and scales. Logarithmic coordinates and bounds
     must be positive, including error bars and filled regions. Bars and
     zero-based areas therefore require a linear y axis.
@@ -79,6 +83,9 @@ class Chart:
         yscale: Vertical scale, "linear" (default) or "log".
         max_points: Optional integer limit of at least 4 per line.
             Longer lines retain endpoints and local minima and maxima.
+        streaming: Defer reading series until rendering, then consume them
+            once using temporary disk storage. Set this for generator-backed
+            multi-series charts. Add all series before rendering.
 
     Examples:
         >>> from reportl import Chart
@@ -95,8 +102,13 @@ class Chart:
     xscale: Scale = "linear"
     yscale: Scale = "linear"
     max_points: int | None = None
+    streaming: bool = False
     _series: list[_lilaq.Series] = field(default_factory=list, init=False, repr=False)
-    _categories: list[str] | None = field(default=None, init=False, repr=False)
+    _categories: Iterable[str] | None = field(default=None, init=False, repr=False)
+    _pending: list[Callable[["Chart"], None]] = field(
+        default_factory=list, init=False, repr=False
+    )
+    _store: ChartStore | None = field(default=None, init=False, repr=False)
 
     def _add(
         self,
@@ -111,31 +123,51 @@ class Chart:
         yerr: Values | None = None,
         y2: Values | None = None,
     ) -> None:
+        if self.streaming:
+            self._pending.append(
+                partial(
+                    Chart._add,
+                    kind=kind,
+                    x=x,
+                    y=y,
+                    label=label,
+                    color=color,
+                    marker=marker,
+                    linestyle=linestyle,
+                    yerr=yerr,
+                    y2=y2,
+                )
+            )
+            return
         if isinstance(x, str):
             raise TypeError("Pass data= when x is a column name")
-        categories = self._categories
-        categorical = False
-        if kind == "bar":
+        categories: Iterable[str] | None = None
+        numbers = self._store.numbers if self._store else _numbers
+        if kind == "bar" and self._store:
+            xs, categories = self._store.bar_coordinates(x)
+        elif kind == "bar":
             items = list(x)
             if items and all(isinstance(v, str) for v in items):
-                categorical = True
                 names = [str(v) for v in items]
                 if len(set(names)) != len(names):
                     raise ValueError("Bar categories must be unique")
-                if categories != names and any(
-                    s.kind != "threshold" for s in self._series
-                ):
-                    raise ValueError("Use the same categories for all bar series")
                 categories = names
-                x = range(len(names))
+                xs = _numbers(range(len(names)), "x")
             else:
-                x = cast(Values, items)
-        if categories and not categorical:
+                xs = _numbers(cast(Values, items), "x")
+        else:
+            xs = numbers(cast(Values, x), "x")
+        if self._categories is not None and categories is None:
             raise ValueError("Cannot mix numeric and categorical x coordinates")
-        xs = _numbers(cast(Values, x), "x")
-        ys = _numbers(y, "y")
-        errors = _numbers(yerr, "yerr") if yerr is not None else None
-        lower = _numbers(y2, "y2") if y2 is not None else None
+        if (
+            categories is not None
+            and categories != self._categories
+            and any(s.kind != "threshold" for s in self._series)
+        ):
+            raise ValueError("Use the same categories for all bar series")
+        ys = numbers(y, "y")
+        errors = numbers(yerr, "yerr") if yerr is not None else None
+        lower = numbers(y2, "y2") if y2 is not None else None
         if any(len(v) != len(xs) for v in (ys, errors, lower) if v is not None):
             raise ValueError("All coordinates must have the same length")
         if errors and min(errors) < 0:
@@ -298,6 +330,13 @@ class Chart:
         Raises:
             ValueError: If y is invalid or the line style is unknown.
         """
+        if self.streaming:
+            self._pending.append(
+                partial(
+                    Chart.axhline, y=y, label=label, color=color, linestyle=linestyle
+                )
+            )
+            return
         self._series.append(
             _lilaq.Series(
                 "threshold",
@@ -309,6 +348,21 @@ class Chart:
             )
         )
 
+    def _fragments(self, *, streaming: bool = True) -> Iterator[str]:
+        if not self.streaming:
+            yield from _lilaq.fragments(
+                self, self._series, self._categories, streaming=streaming
+            )
+            return
+        # The pending calls keep input iterators alive only until this render.
+        prepared = replace(self, streaming=False)
+        with chart_store() as store:
+            prepared._store = store
+            pending, self._pending = self._pending, []
+            for add in pending:
+                add(prepared)
+            yield from prepared._fragments()
+
     def get_content_string(self) -> str:
         """Render the chart as a Typst figure.
 
@@ -319,7 +373,13 @@ class Chart:
             ValueError: If there is no data series, max_points is invalid,
                 a color or scale is unknown, or a log bound is nonpositive.
         """
-        return _lilaq.render(self, self._series, self._categories)
+        # str.join materializes an iterator. Coalesce fragments so the final
+        # join holds one string per block instead of one per coordinate.
+        fragments = self._fragments(streaming=False)
+        blocks = []
+        while batch := list(islice(fragments, 1024)):
+            blocks.append("".join(batch))
+        return "".join(blocks)
 
 
 class ChartOptions(TypedDict, total=False):
@@ -343,6 +403,8 @@ def make_chart(
     kind: str,
     x: Values | Iterable[str],
     y: Values | Sequence[str],
+    streaming: bool,
+    /,
     **options: Unpack[ChartOptions],
 ) -> Chart:
     unknown = options.keys() - ChartOptions.__annotations__.keys()
@@ -362,6 +424,7 @@ def make_chart(
     if "linestyle" in options and kind != "line":
         raise ValueError("Only lines support linestyle")
     chart = Chart(
+        streaming=streaming,
         xscale=options.get("xscale", "linear"),
         yscale=options.get("yscale", "linear"),
         max_points=options.get("max_points"),
@@ -373,7 +436,7 @@ def make_chart(
     )
     errors = options.get("yerr")
     # Materialize once so a generator can supply the same errors to each column.
-    yerr = _numbers(errors, "yerr") if errors is not None else None
+    yerr = _numbers(errors, "yerr") if errors is not None and not streaming else errors
     if data is None:
         chart._add(
             kind,

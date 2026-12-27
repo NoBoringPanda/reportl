@@ -200,3 +200,21 @@ def test_reject_ignored_options(tmp_path: Path):
         report.add_bar_chart([1], [2], yerr=[0.2])
     with pytest.raises(TypeError, match="max_points"):
         report.add_area_chart([1], [2], max_points=5)
+
+
+def test_default_chart_does_not_retain_every_coordinate_string():
+    import tracemalloc
+
+    if tracemalloc.is_tracing():
+        pytest.skip("Requires an isolated tracemalloc peak")
+    chart = Chart()
+    for _ in range(4):
+        chart.plot(range(10000), range(10000))
+    tracemalloc.start()
+    try:
+        source = chart.get_content_string()
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # Allow for the final string, collected blocks and interpreter overhead.
+    assert peak < 5 * len(source)

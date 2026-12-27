@@ -62,3 +62,25 @@ def test_buffer_evaluates_each_component_once_per_render(tmp_path: Path) -> None
         assert result.source.read_bytes() == (
             f"Sample {count} · 23 °C\n#par([München])\n".encode()
         )
+
+
+def test_streaming_benchmark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(
+        [
+            "--streaming-workload",
+            "table",
+            "--size",
+            "200",
+            "--repeats",
+            "1",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    metrics = json.loads(capsys.readouterr().out)["median"]
+    assert metrics["source_bytes"] > 1000
+    assert metrics["python_peak_bytes"] > 0
+    assert metrics["sampled_disk_bytes"] >= metrics["source_bytes"]
+    assert not list(tmp_path.iterdir())

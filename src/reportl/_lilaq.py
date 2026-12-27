@@ -1,12 +1,12 @@
 """Serialize chart values into scoped Lilaq expressions."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from ._chart_store import Column, bar_gap
 from ._pins import LILAQ_VERSION
 from ._typst import color as _color
 from ._typst import string
@@ -21,38 +21,44 @@ _DASH = {"--": "dashed", ":": "dotted", "-.": "dash-dotted"}
 @dataclass
 class Series:
     kind: str
-    x: list[float]
-    y: list[float]
+    x: Column
+    y: Column
     label: str
     color: str | None
     marker: str | None = None
     linestyle: str = "-"
-    errors: list[float] | None = None
-    lower: list[float] | None = None
+    errors: Column | None = None
+    lower: Column | None = None
 
 
 def _text(value: str) -> str:
     return string(str(value))
 
 
-def _points(series: Series, limit: int | None) -> list[int]:
-    """Retain the endpoints and both extremes of each consecutive line bucket."""
+def _selected(series: Series, values: Column, limit: int | None) -> Iterator[float]:
+    """Retain aligned values at the first minimum and maximum of each bucket."""
     n = len(series.x)
     if limit is None or n <= limit or series.kind != "line":
-        return list(range(n))
+        yield from values
+        return
     count = (limit - 2) // 2
-    indices = [0]
+    pairs = enumerate(zip(series.y, values, strict=True))
+    yield next(pairs)[1][1]
     for i in range(count):
-        bucket = range(1 + i * (n - 2) // count, 1 + (i + 1) * (n - 2) // count)
-        indices.extend(
-            sorted(
-                {
-                    min(bucket, key=series.y.__getitem__),
-                    max(bucket, key=series.y.__getitem__),
-                }
-            )
-        )
-    return [*indices, n - 1]
+        size = (i + 1) * (n - 2) // count - i * (n - 2) // count
+        low = high = next(pairs)
+        for _ in range(size - 1):
+            point = next(pairs)
+            if point[1][0] < low[1][0]:
+                low = point
+            if point[1][0] > high[1][0]:
+                high = point
+        if low[0] > high[0]:
+            low, high = high, low
+        yield low[1][1]
+        if low[0] != high[0]:
+            yield high[1][1]
+    yield next(pairs)[1][1]
 
 
 def _series(
@@ -62,13 +68,28 @@ def _series(
     legend: bool,
     bar_width: float,
     offset: float,
-) -> str:
-    indices = _points(s, limit)
+) -> Iterator[str]:
+    def array(values: Column) -> Iterator[str]:
+        yield "("
+        for value in _selected(s, values, limit):
+            yield f"{value},"
+        yield ")"
 
-    def array(values: list[float]) -> str:
-        return "(" + ",".join(str(values[i]) for i in indices) + ",)"
-
-    args = [str(s.y[0])] if s.kind == "threshold" else [array(s.x), array(s.y)]
+    fn = {
+        "line": "plot",
+        "scatter": "scatter",
+        "bar": "bar",
+        "area": "fill-between",
+        "threshold": "hlines",
+    }[s.kind]
+    yield f"lq.{fn}("
+    if s.kind == "threshold":
+        yield str(next(iter(s.y)))
+    else:
+        yield from array(s.x)
+        yield ", "
+        yield from array(s.y)
+    args = []
     if s.label and legend:
         args.append(f"label: {_text(s.label)}")
     if s.kind in ("line", "threshold"):
@@ -84,22 +105,19 @@ def _series(
             else s.marker or ("o" if s.kind == "scatter" else None)
         )
         args.append("mark: " + (_text(mark) if mark else "none"))
-        if s.errors:
-            args.append("yerr: " + array(s.errors))
     elif s.kind == "area":
         args.append(f"fill: {color}.transparentize(65%)")
-        if s.lower:
-            args.append("y2: " + array(s.lower))
     elif s.kind == "bar":
         args.extend([f"fill: {color}", f"width: {bar_width}", f"offset: {offset}"])
-    fn = {
-        "line": "plot",
-        "scatter": "scatter",
-        "bar": "bar",
-        "area": "fill-between",
-        "threshold": "hlines",
-    }[s.kind]
-    return f"lq.{fn}({', '.join(args)})"
+    for arg in args:
+        yield ", " + arg
+    if s.errors:
+        yield ", yerr: "
+        yield from array(s.errors)
+    if s.lower:
+        yield ", y2: "
+        yield from array(s.lower)
+    yield ")"
 
 
 _namespace = ContextVar("lilaq_namespace", default="preview")
@@ -115,7 +133,13 @@ def package_namespace(*, bundled: bool) -> Generator[None, None, None]:
         _namespace.reset(token)
 
 
-def render(chart: "Chart", series: list[Series], categories: list[str] | None) -> str:
+def fragments(
+    chart: "Chart",
+    series: list[Series],
+    categories: Iterable[str] | None,
+    *,
+    streaming: bool = True,
+) -> Iterator[str]:
     if not any(s.x for s in series):
         raise ValueError("A chart requires at least one data series")
     if chart.max_points is not None and (
@@ -141,37 +165,38 @@ def render(chart: "Chart", series: list[Series], categories: list[str] | None) -
                 ):
                     raise ValueError("Log axes require positive coordinates and bounds")
             args.append(f'{axis}scale: "log"')
+    namespace = _namespace.get()
+    yield f'\n#{{\nimport "@{namespace}/lilaq:{LILAQ_VERSION}" as lq\nfigure(lq.diagram(\n'
+    yield ",\n".join(args)
     if categories:
-        ticks = ",".join(f"({i},{_text(label)})" for i, label in enumerate(categories))
-        args.append(f"xaxis: (ticks: ({ticks},))")
+        yield ",\nxaxis: (ticks: ("
+        for i, label in enumerate(categories):
+            if i:
+                yield ","
+            yield f"({i},{_text(label)})"
+        yield ",))"
     bars = [s for s in series if s.kind == "bar"]
-    coords = sorted({v for s in bars for v in s.x})
-    gap = min((b - a for a, b in pairwise(coords)), default=1)
-    if coords and chart.xscale == "log":
-        # The entire group extends half its width to the left of the first x.
-        gap = min(gap, 2 * coords[0])
+    gap = (
+        bar_gap((v for s in bars for v in s.x), chart.xscale == "log", streaming)
+        if bars
+        else 1.0
+    )
     width = gap * 0.8 / max(1, len(bars))
     bar_index = 0
     for i, s in enumerate(series):
         color = _color(s.color or _PALETTE[i % len(_PALETTE)])
-        args.append(
-            _series(
-                s,
-                color,
-                chart.max_points,
-                chart.legend,
-                width,
-                (bar_index - (len(bars) - 1) / 2) * width,
-            )
+        yield ",\n"
+        yield from _series(
+            s,
+            color,
+            chart.max_points,
+            chart.legend,
+            width,
+            (bar_index - (len(bars) - 1) / 2) * width,
         )
         if s.kind == "bar":
             bar_index += 1
-    diagram = "lq.diagram(\n" + ",\n".join(args) + "\n)"
-    caption = f", caption: {_text(chart.caption)}" if chart.caption else ""
-    namespace = _namespace.get()
-    return (
-        f'\n#{{\nimport "@{namespace}/lilaq:{LILAQ_VERSION}" as lq\nfigure('
-        + diagram
-        + caption
-        + ")\n}\n"
-    )
+    yield "\n)"
+    if chart.caption:
+        yield f", caption: {_text(chart.caption)}"
+    yield ")\n}\n"

@@ -32,7 +32,7 @@ def test_numeric_and_header_only_tables(
     report.create_report()
 
     source = (tmp_path / "tables.pdf.typ").read_text(encoding="utf-8")
-    assert "[9007199254740993][4.62]" in source
+    assert "[9007199254740993],[4.62]" in source
     assert "9007199254740992" not in source
     assert "#table(columns: 2,table.header([Sensor],[Reading],))" in source
     assert report.report_file.read_bytes().startswith(b"%PDF-")

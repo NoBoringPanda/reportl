@@ -51,19 +51,60 @@ worker. The small Python assembly figures describe only one phase.
 
 ## Design decisions
 
-Compilation dominated elapsed time for the 1,000-page case. The reporter
-now writes each component's UTF-8 bytes to a `BytesIO` buffer. This avoids
+Compilation dominated elapsed time for the 1,000-page case. The default reporter
+writes each component's UTF-8 bytes to a `BytesIO` buffer. This avoids
 retaining all component strings and a second document-sized Unicode
 string. The measured 1,000-section assembly time was about 20 ms with
 either approach. Many tiny paragraphs can cost a little more CPU due to
 per-component encoding. A single large table still builds its own string,
 so buffering offers little savings there.
 
-The ordered component list still supports editing a DataFrame before a
-render, recounting verdicts and rendering again. The final bytes are
-required for the current compiler interface and saved source diagnostics.
-Writing directly to a temporary file could reduce source-only memory
-further. Compiling from that file would require checking include roots,
-diagnostic paths and isolation during concurrent writes. For dense line
-plots, reduce points with `max_points` when retaining every sample is
-unnecessary. Benchmark actual images and chart workloads separately.
+In default mode the ordered component list supports editing a DataFrame
+before rendering, recounting verdicts and rendering again. The assembly
+comparison above describes this mode only.
+
+## Streaming measurements
+
+Run these commands from the checkout. Each size runs three trials in
+separate processes. The streaming benchmarks always skip PDF compilation.
+
+```sh
+uv run --locked python tools/benchmark.py --streaming-workload table --size 1000000
+uv run --locked python tools/benchmark.py --streaming-workload sections --size 100000
+```
+
+The benchmark starts tracing Python allocations before reporter construction
+and stops after publication. It uses file metadata to measure the source.
+Peak process memory includes imports, pandas and native allocations on
+macOS and Linux. Disk usage is a sample of visible files every 20 ms and
+can miss short peaks or anonymous SQLite files. Timings include tracing.
+
+The table shows median traced peaks in KiB across three trials on macOS
+arm64 with Python 3.11.14, pandas 3.1.2 and Typst 0.15.2. The first two
+workloads use 1,000, 10,000 and 100,000 additions. Each other workload
+uses 10,000, 100,000 and 1,000,000 items within a single component.
+
+| Workload | Small | Medium | Large | Largest source (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| `sections` (paragraphs) | 82 | 82 | 82 | 2.95 |
+| `verdicts` (test results) | 290 | 317 | 317 | 3.81 |
+| `table` (rows) | 76 | 77 | 77 | 13.07 |
+| `chart` (line samples) | 220 | 221 | 221 | 13.07 |
+| `text` (paragraph fragments) | 77 | 77 | 77 | 22.78 |
+| `custom` (Typst fragments) | 77 | 77 | 77 | 22.78 |
+
+All six workloads stayed within the 2 MiB growth target for the largest
+tenfold increase. Median process peaks were roughly 81–82 MiB. Keep
+chunk size, row width, number of series and metadata fixed when comparing
+sizes. These results exclude caller-owned datasets created before tracing.
+A single large cell or a legacy component returning one complete string
+can still dominate memory. See [streaming source](architecture.md#streaming-source)
+for the temporary disk requirements.
+
+In a separate comparison at 100,000 items, both modes produced identical
+source bytes for each workload. Peak Python allocations in a single run
+were 20.32 MiB for default paragraphs and 0.08 MiB for streaming, 25.38 MiB
+and 0.07 MiB for a row generator, and 8.54 MiB and 0.21 MiB for a line
+chart. This comparison included input consumption. It ran the default
+mode first and streaming second in the same process, so cache effects
+can differ from the isolated trials.
