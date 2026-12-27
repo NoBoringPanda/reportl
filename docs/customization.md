@@ -12,7 +12,7 @@ accept the same document hooks.
 | Change fonts, color, a logo or running text | `Theme`, `TextStyle`, `PageLayout`, `Logo` | Shared settings are applied to each document. |
 | Define an import or change Typst defaults | `prelude=Prelude(source)` or `Prelude.from_file(path)` | Before the document factory's source and built-in test functions. |
 | Add metadata or override a test function | `document_factory` | A zero-argument Python callable constructs one `TypstContent` when the reporter is created. Its markup follows the built-in test functions. |
-| Add a reusable block to the body | `add_custom_content(component)` | Each render calls `component.get_content_string()` at its position in the report. |
+| Add a reusable block to the body | `add_custom_content(component)` | Default mode calls `get_content_string()` at render time. Streaming mode prefers `iter_content()` at insertion time. |
 
 `TypstContent` is a structural protocol. A class with a
 `get_content_string() -> str` method satisfies it without inheritance.
@@ -45,6 +45,40 @@ uv run reportl-sample --report operations --style-file company.typ --output-dir 
 Use the same file with either reporter by passing
 `document_factory=lambda: Prelude.from_file("company.typ")`. Keep your
 copy in your project so package upgrades leave your changes intact.
+
+## Stream a custom component
+
+In streaming mode a component may implement just `iter_content()`. Yield
+trusted strings in order, including separators. Keep the fragments small
+and escape external values as they arrive. The same interface works in
+figures, preludes and document factories.
+
+```python
+from collections.abc import Iterator
+from pathlib import Path
+from reportl import Reporter, plain_text
+
+
+class Readings:
+    def iter_content(self) -> Iterator[str]:
+        for i in range(10_000):
+            yield plain_text(f"Sample #{i}")
+            yield "\n\n"
+
+    def get_content_string(self) -> str:
+        return "".join(self.iter_content())
+
+
+with Reporter(Path("readings.pdf"), streaming=True) as report:
+    report.add_custom_content(Readings())
+    report.create_report(compile_pdf=False)
+```
+
+Keep `get_content_string()` for the default mode. If it is the only method,
+streaming mode calls it once and needs space for its entire return value.
+For a large trusted library, a component can open a UTF-8 file inside
+`iter_content()` and yield blocks from `read(65536)`. The existing
+`Prelude.from_file()` still takes an immediate copy.
 
 ## Add metadata
 

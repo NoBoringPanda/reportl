@@ -151,3 +151,35 @@ def test_chart_override_without_arguments(mode, bundle, monkeypatch, tmp_path):
     namespace = "preview" if mode is PackageMode.ONLINE else "reportl"
     assert f"@{namespace}/lilaq:".encode() in source
     assert "@preview/lilaq:" in chart.get_content_string()
+
+
+@pytest.mark.parametrize("mode", list(PackageMode))
+@pytest.mark.parametrize("streaming", [False, True])
+def test_chart_prelude(mode, streaming, bundle, monkeypatch, tmp_path):
+    chart = Chart(streaming=streaming)
+    chart.plot(range(3), range(3))
+    compiler = Mock()
+    monkeypatch.setattr(typst, "compile", compiler)
+    with TestReporter(
+        tmp_path / "prelude.pdf", streaming=streaming, package_mode=mode, prelude=chart
+    ) as report:
+        result = report.create_report()
+    namespace = "preview" if mode is PackageMode.ONLINE else "reportl"
+    assert f"@{namespace}/lilaq:" in result.source.read_text(encoding="utf-8")
+    assert compiler.call_args.kwargs.get("package_path") == (
+        None if mode is PackageMode.ONLINE else bundle
+    )
+
+
+def test_streaming_chart_prelude_checks_invalid_bundle(bundle, tmp_path):
+    (bundle / "inventory.json").write_bytes(b"{}")
+    chart = Chart()
+    chart.plot(range(3), range(3))
+    with pytest.raises(RuntimeError, match="force-reinstall"):
+        TestReporter(
+            tmp_path / "bad.pdf",
+            streaming=True,
+            package_mode=PackageMode.OFFLINE,
+            prelude=chart,
+        )
+    assert list(tmp_path.iterdir()) == [bundle]

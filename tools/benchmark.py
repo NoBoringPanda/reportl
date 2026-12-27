@@ -2,9 +2,13 @@
 
 import argparse
 import json
+import os
 import platform
+import subprocess
+import sys
+import tempfile
 import tracemalloc
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from importlib.metadata import version
 from pathlib import Path
 from statistics import median
@@ -14,7 +18,7 @@ import pandas as pd
 import typst
 from pypdf import PdfReader
 
-from reportl import TestReporter, lab_template
+from reportl import PackageMode, Reporter, TestReporter, lab_template
 from reportl._reporter import _encode_content
 
 
@@ -111,8 +115,103 @@ def _run(output: Path, args: argparse.Namespace) -> dict[str, float | int]:
     return metrics
 
 
+class _Fragments:
+    def __init__(self, count: int):
+        self.count = count
+
+    def iter_content(self) -> Iterator[str]:
+        for i in range(self.count):
+            yield f"Sample {i} · 23 °C\n"
+
+
+def _measure_stream(folder: Path, workload: str, size: int) -> dict[str, int | float]:
+    """Measure the full lifetime of a single source-only report."""
+    output = folder / "stream.pdf"
+    start = perf_counter()
+    tracemalloc.start()
+    try:
+        if workload == "verdicts":
+            with TestReporter(output, streaming=True) as test:
+                for i in range(size):
+                    test.add_verdict("PASS", f"Sample {i}")
+                result = test.create_report(compile_pdf=False)
+        else:
+            with Reporter(
+                output, streaming=True, package_mode=PackageMode.ONLINE
+            ) as report:
+                if workload == "sections":
+                    for i in range(size):
+                        report.add_text(f"Sample {i} · 23 °C")
+                elif workload == "table":
+                    report.add_table_rows(
+                        ["Time", "Value"], ((i, i % 53) for i in range(size))
+                    )
+                elif workload == "chart":
+                    report.add_line_chart(range(size), (i % 53 for i in range(size)))
+                elif workload == "text":
+                    report.add_text(_Fragments(size).iter_content())
+                else:
+                    report.add_custom_content(_Fragments(size))
+                result = report.create_report(compile_pdf=False)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    metrics = {
+        "elapsed_seconds": perf_counter() - start,
+        "source_bytes": result.source.stat().st_size,
+        "python_peak_bytes": peak,
+    }
+    if sys.platform in ("darwin", "linux"):
+        import resource
+
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        metrics["process_peak_bytes"] = rss if sys.platform == "darwin" else rss * 1024
+    return metrics
+
+
+def _stream_trial(folder: Path, workload: str, size: int) -> dict[str, int | float]:
+    """Sample visible scratch files from outside the measured process."""
+    with tempfile.TemporaryDirectory(dir=folder.resolve()) as directory:
+        root = Path(directory)
+        command = [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            "--streaming-workload",
+            workload,
+            "--size",
+            str(size),
+            "--worker",
+            "--output-dir",
+            directory,
+        ]
+        peak = 0
+        with subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            env={
+                **os.environ,
+                "TMPDIR": directory,
+                "TEMP": directory,
+                "TMP": directory,
+            },
+        ) as child:
+            while child.poll() is None:
+                try:
+                    used = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
+                    peak = max(peak, used)
+                    child.wait(timeout=0.02)
+                except (FileNotFoundError, subprocess.TimeoutExpired):
+                    continue
+            stdout, _ = child.communicate()
+            if child.returncode:
+                raise subprocess.CalledProcessError(child.returncode, command)
+        metrics = json.loads(stdout)
+        metrics["sampled_disk_bytes"] = max(peak, metrics["source_bytes"])
+        return metrics
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    """Render a repeatable, chart-free workload and print median metrics as JSON.
+    """Measure report generation and print median metrics as JSON.
 
     Args:
         argv: Optional arguments without the script name. Defaults to the
@@ -131,8 +230,40 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Compare source assembly time and peak Python allocations, excluding compilation",
     )
+    parser.add_argument(
+        "--streaming-workload",
+        choices=("sections", "table", "chart", "text", "custom", "verdicts"),
+        help="Measure incremental source generation in isolated processes",
+    )
+    parser.add_argument(
+        "--size", type=_positive, default=10000, help="Items per streaming trial"
+    )
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    if args.streaming_workload:
+        if args.worker:
+            print(
+                json.dumps(
+                    _measure_stream(args.output_dir, args.streaming_workload, args.size)
+                )
+            )
+            return
+        runs = [
+            _stream_trial(args.output_dir, args.streaming_workload, args.size)
+            for _ in range(args.repeats)
+        ]
+        print(
+            json.dumps(
+                {
+                    "workload": args.streaming_workload,
+                    "size": args.size,
+                    "repeats": args.repeats,
+                    "median": {k: median(run[k] for run in runs) for k in runs[0]},
+                }
+            )
+        )
+        return
     output = args.output_dir / f"lot-{args.sections}x{args.rows}.pdf"
     trials = [_run(output, args) for _ in range(args.repeats)]
     summary = {k: median(trial[k] for trial in trials) for k in trials[0]}

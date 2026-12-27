@@ -1,10 +1,10 @@
 # Report rendering
 
-Reporter stores an ordered list of TypstContent objects. A Prelude can
+By default, Reporter stores an ordered list of TypstContent objects. A Prelude can
 supply initial markup. A document factory supplies metadata, with
 PlainDocument as the default. TestReporter adds a test-specific prelude.
 
-Each component returns Typst markup through get_content_string(). The
+In this mode, each component returns Typst markup through get_content_string(). The
 reporter encodes one component at a time into a UTF-8 byte buffer.
 See the [large report measurements](performance.md) for the tradeoffs.
 Reporter.create_report() compiles the combined UTF-8 bytes with the PDF
@@ -32,7 +32,8 @@ Use it only in markup fields, outside quoted strings and code expressions.
 
 Table reads each pandas column's array in order and pairs values by row without
 converting them to a shared numeric type. It omits the index and treats
-headers and cells as trusted Typst markup. Zero rows produce a header-only
+headers and cells as trusted Typst markup. The renderer passes body cells as
+separate table arguments so only the header repeats across pages. Zero rows produce a header-only
 table. Zero columns raise `ValueError` before compilation.
 
 To add a component, implement get_content_string() returning a string,
@@ -41,13 +42,52 @@ See the [extension guide](customization.md) and
 [custom library example](../examples/custom_library.py) for a reusable
 component, inlined styles and test function overrides.
 
-`TestReporter` embeds the bundled `typst/components/test-report.typ` for offline rendering of the
-summary, verdicts and diagnostic messages. Each `create_report()` counts the
+`TestReporter` embeds the bundled `typst/components/test-report.typ` to render
+its summary, verdicts and diagnostic messages offline. In default mode,
+each `create_report()` counts the
 verdict components in the ordered content list. Diagnostics never contribute.
 The first present status in `ERROR > FAIL > INCONCLUSIVE > NONE > PASS` wins,
 with `NONE` for an empty report. An explicit `final_verdict` overrides only
 the status. The template derives the total and the percentage of non-`NONE`
 results that passed from the five counts, with `N/A` for a zero denominator.
+
+## Streaming source
+
+With `streaming=True`, the reporter opens a private file beside the requested
+output before rendering the prelude and document settings. Each addition
+writes UTF-8 fragments through a 64 KiB buffer on the calling thread.
+The caller waits for writes, and completed components are released.
+The default mode still supports editing a DataFrame before rendering and
+generating multiple snapshots.
+
+The stream consumes `iter_content()` when available. Tables emit each header
+and cell in order. A text iterator produces one paragraph even when it yields
+many pieces. A generator or write failure during rendering closes the stream
+and discards the incomplete file. A context manager also handles early exits.
+As with other temporary files, an abrupt process termination may leave files
+behind.
+
+`TestReporter` records the position of the summary and keeps five counters.
+When publishing it copies the prefix and body around the final summary in
+bounded blocks. Allow space beside the destination for two copies of the
+new source during this step, in addition to any previous report.
+
+`create_report()` closes and atomically publishes the file once using the
+same naming rules. Optional compilation reads this path with the PDF
+directory as root. The source survives a compiler failure. Use a distinct
+output name for each concurrent writer.
+
+Chart shortcuts in streaming mode and explicit `Chart(streaming=True)`
+consume one-shot data during rendering. They use temporary binary columns
+for replay and temporary SQLite indexes for category and bar spacing
+checks. Bar series that share one coordinate iterator reuse the saved numeric
+column or category positions. Scratch files use the system temporary directory and are released
+after each chart. The line sampler uses the first minimum and maximum of
+each group in original order and selects corresponding error values.
+A prebuilt ordinary chart still owns its lists. Both paths emit the same
+Lilaq arrays in pieces. Package resolution happens on the first chart
+in streaming mode, including charts in a test prelude or figure and reports
+with PDF compilation disabled.
 
 ## Theme settings
 
@@ -99,7 +139,7 @@ heading takes precedence. Printed depth affects only the outline.
 
 ## Charts
 
-Chart implements TypstContent. The Python API in _chart.py copies numeric
+Chart implements TypstContent. By default, the Python API in _chart.py copies numeric
 inputs when a series is added. The renderer in _lilaq.py builds scoped
 Typst expressions and uses figure captions for automatic numbering.
 Reporter resolves packages once per chart-bearing report in _packages.py,

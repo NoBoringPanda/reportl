@@ -4,13 +4,13 @@ import errno
 import hashlib
 import os
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from importlib.resources import files
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Protocol, Unpack, runtime_checkable
+from typing import Protocol, Self, Unpack, runtime_checkable
 
 import typst
 from pandas import DataFrame
@@ -19,6 +19,7 @@ from ._chart import Chart, ChartOptions, Values, make_chart
 from ._lilaq import package_namespace
 from ._packages import PackageMode, resolve_packages
 from ._page import PageLayout
+from ._stream import SourceStream
 from ._theme import Theme
 from ._typst import string
 
@@ -99,22 +100,26 @@ class Report:
             with NamedTemporaryFile(dir=target.parent, delete=False) as file:
                 temporary = Path(file.name)
                 file.write(source)
-            try:
-                temporary.replace(target)
-            except OSError as error:
-                # Windows reports ERROR_FILENAME_EXCED_RANGE for long paths.
-                if (
-                    error.errno != errno.ENAMETOOLONG
-                    and getattr(error, "winerror", None) != 206
-                ):
-                    raise
-                digest = hashlib.sha256(os.fsencode(self.output.name)).hexdigest()
-                target = self.output.with_name(f"reportl-{digest}.typ")
-                temporary.replace(target)
-                self._source = target
+            self._publish(temporary)
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+
+    def _publish(self, temporary: Path) -> None:
+        target = self.source
+        try:
+            temporary.replace(target)
+        except OSError as error:
+            # Windows reports ERROR_FILENAME_EXCED_RANGE for long paths.
+            if (
+                error.errno != errno.ENAMETOOLONG
+                and getattr(error, "winerror", None) != 206
+            ):
+                raise
+            digest = hashlib.sha256(os.fsencode(self.output.name)).hexdigest()
+            target = self.output.with_name(f"reportl-{digest}.typ")
+            temporary.replace(target)
+            self._source = target
 
 
 @runtime_checkable
@@ -131,6 +136,45 @@ class TypstContent(Protocol):
         Returns:
             Trusted Typst markup, including any needed separators.
         """
+
+
+@runtime_checkable
+class FragmentContent(Protocol):
+    """Optional one-pass interface for streaming components."""
+
+    def iter_content(self) -> Iterable[str]: ...
+
+
+Content = TypstContent | FragmentContent
+Text = str | Iterable[str]
+
+
+def _fragments(content: Content) -> Iterable[str]:
+    if isinstance(content, FragmentContent):
+        return content.iter_content()
+    if (
+        isinstance(content, Chart)
+        and type(content).get_content_string is Chart.get_content_string
+    ):
+        return content._fragments()
+    return (content.get_content_string(),)
+
+
+def _text_chunks(value: Text) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    else:
+        yield from value
+
+
+class _Component:
+    """Share the same markup between streaming and in-memory rendering."""
+
+    def iter_content(self) -> Iterable[str]:
+        raise NotImplementedError
+
+    def get_content_string(self) -> str:
+        return "".join(self.iter_content())
 
 
 def _encode_content(contents: Iterable[TypstContent]) -> bytes:
@@ -185,17 +229,25 @@ class Prelude:
         return self._prelude
 
 
-class Paragraph:
-    """Wrapper for the Typst paragraphs."""
+class Paragraph(_Component):
+    """Wrap an entire stream of text in a single nonempty paragraph."""
 
-    def __init__(self, content: str | None = None):
+    def __init__(self, content: Text | None = None):
         self._content = content
 
-    def get_content_string(self) -> str:
-        if not self._content:
-            return ""
-
-        return f"#par([{self._content}])\n"
+    def iter_content(self) -> Iterator[str]:
+        if self._content is None:
+            return
+        started = False
+        for part in _text_chunks(self._content):
+            if part == "":
+                continue
+            if not started:
+                yield "#par(["
+                started = True
+            yield part
+        if started:
+            yield "])\n"
 
 
 class PageBreak:
@@ -241,25 +293,32 @@ class _ThemeSettings:
         return settings
 
 
-class _TableOfContents:
-    def __init__(self, title: str | None, depth: int | None) -> None:
+class _TableOfContents(_Component):
+    def __init__(self, title: Text | None, depth: int | None) -> None:
         if depth is not None:
             _validate_depth(depth, "depth")
         self.title = title
         self.depth = depth
 
-    def get_content_string(self) -> str:
-        title = "none" if self.title is None else f"[{self.title}]"
-        depth = "" if self.depth is None else f", depth: {self.depth}"
-        return f"#outline(title: {title}{depth})\n"
+    def iter_content(self) -> Iterator[str]:
+        yield "#outline(title: "
+        if self.title is None:
+            yield "none"
+        else:
+            yield "["
+            yield from _text_chunks(self.title)
+            yield "]"
+        if self.depth is not None:
+            yield f", depth: {self.depth}"
+        yield ")\n"
 
 
-class Heading:
+class Heading(_Component):
     """Wrapper for Typst headings."""
 
     def __init__(
         self,
-        content: str,
+        content: Text,
         *,
         level: int = 1,
         outlined: bool | None = None,
@@ -270,10 +329,13 @@ class Heading:
         for key, value in (("outlined", outlined), ("bookmarked", bookmarked)):
             if value is not None:
                 options += f"{key}: {'true' if value else 'false'}, "
-        self._output = f"#heading({options}[{content}])"
+        self._options = options
+        self._content = content
 
-    def get_content_string(self) -> str:
-        return self._output
+    def iter_content(self) -> Iterator[str]:
+        yield f"#heading({self._options}["
+        yield from _text_chunks(self._content)
+        yield "])"
 
 
 class Image:
@@ -344,38 +406,90 @@ class _PageSettings:
         return f"\n{source}\n#show: report-pages.with(\n  {', '.join(options)}\n)\n"
 
 
-class Figure:
+class _Wrapper(_Component):
+    """Expose the nested component for package resolution before rendering."""
+
+    @property
+    def wrapped_content(self) -> Content | None:
+        raise NotImplementedError
+
+
+def _uses_chart(content: Content | None) -> bool:
+    while isinstance(content, _Wrapper):
+        content = content.wrapped_content
+    return isinstance(content, Chart)
+
+
+class Figure(_Wrapper):
     """Wrap Typst content in a numbered figure with a caption."""
 
-    def __init__(self, content: TypstContent, caption: str):
-        self._content = content
+    def __init__(self, content: Content, caption: Text):
+        self.content = content
         self._caption = caption
 
+    @property
+    def wrapped_content(self) -> Content:
+        return self.content
+
     def get_content_string(self) -> str:
-        content = self._content.get_content_string()
-        return f"#figure([\n{content}], caption: [{self._caption}])\n"
+        # Deferred rendering honors legacy overrides even if a component
+        # also offers a streaming method.
+        if isinstance(self.content, TypstContent):
+            return f"#figure([\n{self.content.get_content_string()}], caption: [{self._caption}])\n"
+        return super().get_content_string()
+
+    def iter_content(self) -> Iterator[str]:
+        yield "#figure([\n"
+        yield from _fragments(self.content)
+        yield "], caption: ["
+        yield from _text_chunks(self._caption)
+        yield "])\n"
 
 
-class Table:
+class _Rows(_Component):
+    def __init__(
+        self, columns: Sequence[object], rows: Iterable[Iterable[object]]
+    ) -> None:
+        self.columns = columns
+        self.rows = rows
+
+    def iter_content(self) -> Iterator[str]:
+        width = len(self.columns)
+        if not width:
+            raise ValueError("A table requires at least one column")
+        yield f"#table(columns: {width},table.header("
+        for column in self.columns:
+            yield "["
+            yield str(column)
+            yield "],"
+        yield ")"
+        for number, row in enumerate(self.rows, 1):
+            count = 0
+            for count, value in enumerate(row, 1):
+                if count > width:
+                    break
+                # Adjacent content blocks would become arguments to table.header.
+                yield ",["
+                yield str(value)
+                yield "]"
+            if count != width:
+                raise ValueError(f"Row {number} must have {width} cells")
+        yield ")"
+
+
+class Table(_Component):
     """Wrapper for Typst tables."""
 
     def __init__(self, content: DataFrame) -> None:
         self._data_frame = content
 
-    def get_content_string(self) -> str:
-        """Render trusted Typst headers and cells in DataFrame order."""
-        columns = self._data_frame.columns
-        if len(columns) == 0:
-            raise ValueError("A table requires at least one column")
-
-        header = "".join(f"[{column}]," for column in columns)
+    def iter_content(self) -> Iterator[str]:
         # Keep column scalars intact. iterrows() can round large integers,
         # and itertuples() widens float32 readings to Python floats.
         arrays = (series.array for _, series in self._data_frame.items())
-        cells = "".join(
-            f"[{value!s}]" for row in zip(*arrays, strict=True) for value in row
-        )
-        return f"#table(columns: {len(columns)},table.header({header}){cells})"
+        yield from _Rows(
+            tuple(self._data_frame.columns), zip(*arrays, strict=True)
+        ).iter_content()
 
 
 class DocumentContent(TypstContent):
@@ -441,7 +555,9 @@ class Reporter:
     """Build a PDF by appending content in reading order.
 
     Markup fields accept trusted Typst. Use plain_text() for literal data
-    in those fields. Call create_report() to write the files.
+    in those fields. Call create_report() to write the files. In streaming
+    mode, each addition consumes its inputs immediately. An error during
+    writing aborts the stream. Use a with block for early exits.
 
     Examples:
         >>> from pathlib import Path
@@ -460,24 +576,29 @@ class Reporter:
         self,
         report_file: Path,
         *,
+        streaming: bool = False,
         package_mode: PackageMode = PackageMode.AUTO,
-        prelude: Prelude | None = None,
-        document_factory: Callable[[], TypstContent] | None = None,
+        prelude: Content | None = None,
+        document_factory: Callable[[], Content] | None = None,
         bookmark_depth: int | None = None,
         theme: Theme | None = None,
         page_layout: PageLayout | None = None,
     ):
-        """Set up a report without writing files.
+        """Set up a report and optionally open a temporary source file.
 
         Args:
             report_file: Destination PDF path. Its parent directory must exist
                 when compiling and serves as the Typst root.
+            streaming: Consume additions immediately on the calling thread.
+                Requires an existing directory. Call create_report() once
+                to publish, or close() to discard. A with block cleans up
+                unfinished work. Defaults to deferred in-memory rendering.
             package_mode: Built-in chart policy. AUTO prefers the installed
                 bundle, otherwise Typst may download uncached packages.
             prelude: Optional trusted source before the document settings.
             document_factory: Zero-argument callable invoked once now. Its
-                result must provide get_content_string() returning Typst
-                source. The default PlainDocument adds no settings.
+                result must provide get_content_string() or, in streaming
+                mode, iter_content(). PlainDocument adds no settings.
             bookmark_depth: Maximum heading level for PDF bookmarks. Zero
                 hides them. None preserves Typst's default of bookmarking
                 outlined headings at any level. An explicit bookmarked
@@ -492,45 +613,75 @@ class Reporter:
             ValueError: If package_mode is unknown or bookmark_depth is
                 not a nonnegative integer or None.
             TypeError: If the factory result lacks the content interface.
+            OSError: If streaming cannot open or write the temporary file.
         """
         self._package_mode = PackageMode(package_mode)
         self._report_file = report_file
         self._contents: list[TypstContent] = []
 
-        if bookmark_depth is not None:
-            self.add_custom_content(_BookmarkSettings(bookmark_depth))
-        if theme is not None:
-            self.add_custom_content(_ThemeSettings(theme))
+        self._stream = SourceStream(report_file.parent) if streaming else None
+        self._packages: Path | None = None
+        self._resolved = False
+        self._writing = False
+        try:
+            if bookmark_depth is not None:
+                self.add_custom_content(_BookmarkSettings(bookmark_depth))
+            if theme is not None:
+                self.add_custom_content(_ThemeSettings(theme))
 
-        if prelude:
-            self.add_custom_content(prelude)
+            if prelude:
+                self.add_custom_content(prelude)
 
-        factory = document_factory
-        d = factory() if callable(factory) else PlainDocument()
+            factory = document_factory
+            d = factory() if callable(factory) else PlainDocument()
 
-        self.add_custom_content(d)
-        if page_layout is not None:
-            self.add_custom_content(_PageSettings(page_layout))
+            self.add_custom_content(d)
+            if page_layout is not None:
+                self.add_custom_content(_PageSettings(page_layout))
+
+        except BaseException:
+            self.close()
+            raise
+
+    def __enter__(self) -> Self:
+        if self._stream:
+            self._stream.check_open()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Discard unfinished streaming output. Safe to call more than once."""
+        if self._stream:
+            self._stream.close()
+
+    def _text(self, value: Text) -> Text:
+        # Capture new one-shot inputs once in deferred mode for repeat renders.
+        if self._stream or isinstance(value, str):
+            return value
+        return "".join(value)
 
     @property
     def report_file(self) -> Path:
         """Destination PDF path supplied at construction."""
         return self._report_file
 
-    def add_text(self, text: str):
+    def add_text(self, text: Text):
         """Append a paragraph unless the text is empty.
 
         Args:
-            text: Trusted Typst markup. Use plain_text() for literal input.
+            text: Trusted markup or chunks forming one paragraph. Use
+                plain_text() for literal input.
         """
-        self.add_custom_content(Paragraph(text))
+        self.add_custom_content(Paragraph(self._text(text)))
 
     def add_page_break(self) -> None:
         """Start the following content on a new page."""
         self.add_custom_content(PageBreak())
 
     def add_table_of_contents(
-        self, *, title: str | None = "Contents", depth: int | None = None
+        self, *, title: Text | None = "Contents", depth: int | None = None
     ) -> None:
         """Insert a linked table of contents at the current position.
 
@@ -539,7 +690,7 @@ class Reporter:
         from the entries. PDF bookmarks have their own depth setting.
 
         Args:
-            title: Trusted Typst markup above the entries. Pass None to
+            title: Trusted markup or chunks above the entries. Pass None to
                 omit the title. Defaults to "Contents".
             depth: Deepest heading level to include, starting at 1.
                 None uses the document default, normally all levels.
@@ -556,11 +707,13 @@ class Reporter:
             >>> report.add_heading("Results")
             >>> report.add_heading("Measurements", level=2)
         """
-        self.add_custom_content(_TableOfContents(title, depth))
+        self.add_custom_content(
+            _TableOfContents(self._text(title) if title is not None else None, depth)
+        )
 
     def add_heading(
         self,
-        heading: str,
+        heading: Text,
         *,
         level: int = 1,
         outlined: bool | None = None,
@@ -569,7 +722,7 @@ class Reporter:
         """Append a heading at the requested depth.
 
         Args:
-            heading: Trusted Typst markup for the heading.
+            heading: Trusted markup or chunks forming one heading.
             level: Positive depth, starting at 1 for a top-level heading.
             outlined: Whether to include the heading in printed contents,
                 subject to their depth. None inherits Typst's setting
@@ -582,14 +735,19 @@ class Reporter:
             ValueError: If level is not a positive integer.
         """
         self.add_custom_content(
-            Heading(heading, level=level, outlined=outlined, bookmarked=bookmarked)
+            Heading(
+                self._text(heading),
+                level=level,
+                outlined=outlined,
+                bookmarked=bookmarked,
+            )
         )
 
     def add_image(
         self,
         path: str | Path,
         *,
-        caption: str | None = None,
+        caption: Text | None = None,
         width: str | None = None,
         height: str | None = None,
     ) -> None:
@@ -598,7 +756,7 @@ class Reporter:
         Args:
             path: Literal path relative to the PDF directory. The file must
                 be available when create_report() compiles the document.
-            caption: Trusted Typst markup. None leaves the image unwrapped.
+            caption: Trusted markup or chunks. None leaves the image unwrapped.
             width: Trusted Typst expression such as "80%" or "10cm".
                 Omit to use Typst's default sizing.
             height: Optional trusted Typst dimension. When both dimensions
@@ -610,26 +768,26 @@ class Reporter:
         else:
             self.add_figure(image, caption=caption)
 
-    def add_figure(self, content: TypstContent, *, caption: str) -> None:
+    def add_figure(self, content: Content, *, caption: Text) -> None:
         """Append content inside a numbered figure.
 
         Args:
-            content: Object such as Image that provides get_content_string().
-            caption: Trusted Typst markup below the figure by default.
+            content: A component with get_content_string(), or iter_content()
+                in streaming mode.
+            caption: Trusted markup or chunks below the figure by default.
 
         Raises:
             TypeError: If content lacks the TypstContent interface.
         """
-        if not isinstance(content, TypstContent):
-            raise TypeError(f"{type(content)} is not of type `TypstContent`.")
-        self.add_custom_content(Figure(content, caption))
+        self._validate_content(content)
+        self.add_custom_content(Figure(content, self._text(caption)))
 
     def add_chart(self, chart: Chart) -> None:
-        """Append a chart for rendering at compilation time.
+        """Append a chart, rendering it immediately in streaming mode.
 
         Args:
             chart: Chart to render using this reporter's package mode.
-                Add at least one data series before calling create_report().
+                Add at least one data series before streaming or rendering.
         """
         self.add_custom_content(chart)
 
@@ -674,7 +832,7 @@ class Reporter:
             >>> report = Reporter(Path("readings.pdf"))
             >>> report.add_line_chart("t", ["A", "B"], data=readings, yerr=[0.1, 0.2])
         """
-        self.add_chart(make_chart("line", x, y, **options))
+        self.add_chart(make_chart("line", x, y, self._stream is not None, **options))
 
     def add_scatter_chart(
         self,
@@ -707,7 +865,7 @@ class Reporter:
                 on multiple columns, an invalid marker, negative errors
                 or a supplied linestyle.
         """
-        self.add_chart(make_chart("scatter", x, y, **options))
+        self.add_chart(make_chart("scatter", x, y, self._stream is not None, **options))
 
     def add_bar_chart(
         self,
@@ -740,7 +898,7 @@ class Reporter:
                 on multiple columns, duplicate categories or a supplied
                 marker or linestyle.
         """
-        self.add_chart(make_chart("bar", x, y, **options))
+        self.add_chart(make_chart("bar", x, y, self._stream is not None, **options))
 
     def add_area_chart(
         self,
@@ -771,39 +929,89 @@ class Reporter:
             ValueError: For invalid data, mismatched lengths, a shared label
                 on multiple columns, or a supplied marker or linestyle.
         """
-        self.add_chart(make_chart("area", x, y, **options))
+        self.add_chart(make_chart("area", x, y, self._stream is not None, **options))
 
     def add_table(self, dataframe: DataFrame) -> None:
         """Append a DataFrame as a table without its index.
 
         Args:
-            dataframe: Frame read at render time in column and row order.
+            dataframe: Frame read in column and row order, immediately in
+                streaming mode and at render time otherwise.
                 Headers and stringified cells are trusted Typst markup. Use
                 plain_text() for literal strings. Zero rows give a header only.
-                At least one column is required when create_report() runs.
+                At least one column is required.
         """
         self.add_custom_content(Table(dataframe))
 
-    def add_custom_content(self, content: TypstContent):
-        """Append a component to render in insertion order.
+    def add_table_rows(
+        self, columns: Sequence[object], rows: Iterable[Iterable[object]]
+    ) -> None:
+        """Append one table from headers and a possibly single-use row source.
 
         Args:
-            content: Object whose get_content_string() returns trusted Typst
-                source each time create_report() runs.
+            columns: Nonempty sequence of trusted Typst headers.
+            rows: Rows of trusted cells matching the header width. Streaming
+                mode consumes each row immediately. Default mode saves the
+                input for repeated renders.
 
         Raises:
-            TypeError: If content lacks the TypstContent interface.
+            ValueError: If there are no headers or a row has the wrong width.
         """
-        if not isinstance(content, TypstContent):
-            raise TypeError(f"{type(content)} is not of type `TypstContent`.")
+        if not self._stream:
+            rows = [tuple(row) for row in rows]
+        self.add_custom_content(_Rows(columns, rows))
 
-        self._contents.append(content)
+    def _validate_content(self, content: Content) -> None:
+        if isinstance(content, TypstContent):
+            return
+        if self._stream and isinstance(content, FragmentContent):
+            return
+        raise TypeError(f"{type(content)} is not of type `TypstContent`.")
+
+    def add_custom_content(self, content: Content) -> None:
+        """Append a component in insertion order.
+
+        Args:
+            content: An object returning trusted markup from get_content_string().
+                Streaming mode prefers iter_content() when available and
+                consumes its string fragments before returning.
+
+        Raises:
+            TypeError: If the required content method is missing.
+            RuntimeError: If the stream is closed or a chart bundle is invalid.
+            OSError: If a temporary write fails.
+        """
+        if not self._stream:
+            if not isinstance(content, TypstContent):
+                raise TypeError(f"{type(content)} is not of type `TypstContent`.")
+            self._contents.append(content)
+            return
+        self._stream.check_open()
+        if self._writing:
+            raise RuntimeError("Cannot add content inside another streaming addition")
+        self._writing = True
+        try:
+            self._validate_content(content)
+            if not self._resolved and _uses_chart(content):
+                self._packages = resolve_packages(self._package_mode)
+                self._resolved = True
+            with package_namespace(bundled=self._packages is not None):
+                self._stream.write(_fragments(content))
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            self._writing = False
+
+    def _finish_stream(self, stream: SourceStream) -> None:
+        stream.file.close()
 
     def create_report(self, *, compile_pdf: bool = True) -> Report:
         """Save the combined Typst source and optionally compile a PDF.
 
         The source copy is replaced before compilation and survives compiler
-        errors. Compilation uses the same bytes with the PDF directory as root.
+        errors. Streaming mode publishes once and compiles from the saved
+        path. Further additions and repeated publication raise RuntimeError.
         Set compile_pdf to False to write only the Typst source. Built-in
         chart imports use package_mode in either case. Typst may download
         missing packages during compilation.
@@ -819,7 +1027,8 @@ class Reporter:
         Raises:
             OSError: If the source cannot be written, for example when the
                 destination directory is missing.
-            RuntimeError: If a required chart bundle is missing or invalid.
+            RuntimeError: If a required chart bundle is missing or invalid
+                or the stream has already closed.
             ValueError: If a table has no columns or a chart fails validation.
             typst.TypstError: If Typst cannot compile the document, for
                 example due to invalid markup, a missing image or logo, or
@@ -827,15 +1036,26 @@ class Reporter:
                 error includes the saved source path and any location,
                 excerpt and hints provided by Typst.
         """
-        packages = None
-        if any(isinstance(c, Chart) for c in self._contents):
-            packages = resolve_packages(self._package_mode)
-        with package_namespace(bundled=packages is not None):
-            source = _encode_content(self._contents)
-
         root = self.report_file.parent
         report = Report(self.report_file)
-        report._save_source(source)
+        packages = self._packages
+        source: bytes | Path
+        if self._stream:
+            self._stream.check_open()
+            if self._writing:
+                raise RuntimeError("Cannot publish an incomplete streaming addition")
+            try:
+                self._finish_stream(self._stream)
+                report._publish(self._stream.path)
+            finally:
+                self.close()
+            source = report.source
+        else:
+            if any(_uses_chart(c) for c in self._contents):
+                packages = resolve_packages(self._package_mode)
+            with package_namespace(bundled=packages is not None):
+                source = _encode_content(self._contents)
+            report._save_source(source)
         if not compile_pdf:
             return report
 

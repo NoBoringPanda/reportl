@@ -86,11 +86,11 @@ print(result.source)  # measurements.pdf.typ
 
 Tables preserve column order and omit the DataFrame index. Integer IDs
 stay integers alongside decimal readings. A frame with no rows produces
-a header-only table. A frame with no columns raises `ValueError` when
-`create_report()` runs.
+a header-only table. A frame with no columns raises `ValueError` during
+rendering, which happens immediately in streaming mode.
 
 Create the output directory first. Reports with distinct PDF names can run
-concurrently in the same directory. Each compiles its own source in memory.
+concurrently in the same directory. Each compiles its own source.
 Each render saves its Typst source beside the PDF by appending `.typ` to
 the full filename. If that name is too long for the filesystem, reportl
 uses a shorter `reportl-<hash>.typ` name. Use `result.source` to locate
@@ -115,6 +115,44 @@ the PDF. Try `--typst-only` to inspect the markup without compiling it.
 To check isolation, run the example above in the sample output directory.
 Confirm that `measurements.pdf.typ` contains the measurements and
 `test-report.pdf.typ` still contains the sample test results.
+
+### Stream large reports
+
+Use `streaming=True` with `Reporter` or `TestReporter` to write the source
+as you add content. For example, generate one table from a million rows
+without building a DataFrame.
+
+```python
+from pathlib import Path
+from reportl import Reporter
+
+with Reporter(Path("measurements.pdf"), streaming=True) as report:
+    report.add_heading("Measurements")
+    report.add_table_rows(
+        columns=["Sample", "Reading"],
+        rows=((i, i % 53) for i in range(1_000_000)),
+    )
+    result = report.create_report(compile_pdf=False)
+print(result.source)
+```
+
+Each addition consumes its input on the calling thread. You can release or
+change a DataFrame after `add_table()` returns. Pass an iterable of strings to
+`add_text()` for a single paragraph, or provide
+[custom fragments](docs/customization.md#stream-a-custom-component).
+Chart shortcuts accept generators. For several series on one chart, use
+`Chart(streaming=True)` and pass it to `add_chart()` once.
+
+Call `create_report()` once to publish the complete source. A second call
+or a later addition raises `RuntimeError`. Leaving the block before publication
+discards temporary output. Outside a block, use `close()` to cancel.
+A failure while writing leaves any earlier source in place. If PDF compilation
+fails, the new source is available for diagnosis.
+
+Memory depends on the largest input chunk, cell and fixed report settings.
+Data already held by your code and PDF compilation have separate costs.
+Charts and test summaries can require extra temporary disk space. See the
+[streaming measurements](docs/performance.md#streaming-measurements).
 
 ### Finding a Typst compilation error
 

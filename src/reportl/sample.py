@@ -189,8 +189,11 @@ def create_test_report(
         'stroke="#79e3cd" stroke-width="5"/></svg>',
         encoding="utf-8",
     )
+    # Streaming writes each section immediately. Check that the summary on
+    # page one still counts the five verdicts added after the measurements.
     report = TestReporter(
         output,
+        streaming=True,
         package_mode=package_mode,
         document_factory=document_factory,
         bookmark_depth=2,
@@ -257,15 +260,16 @@ def create_test_report(
         "The supply fell below the _4.75 V minimum_ at full load."
     )
     report.add_heading("Measurements", level=2)
-    report.add_table(
-        pd.DataFrame(
-            {
-                "Load": ["Idle", "Half", "Full"],
-                "Current": ["0.0 A", "1.0 A", "2.0 A"],
-                "Voltage": ["5.03 V", "4.96 V", "*4.62 V*"],
-                "Limit": ["4.75–5.25 V"] * 3,
-            }
-        )
+    report.add_table_rows(
+        columns=["Load", "Current", "Voltage", "Limit"],
+        rows=(
+            (load, current, voltage, "4.75–5.25 V")
+            for load, current, voltage in (
+                ("Idle", "0.0 A", "5.03 V"),
+                ("Half", "1.0 A", "4.96 V"),
+                ("Full", "2.0 A", "*4.62 V*"),
+            )
+        ),
     )
     report.add_heading("Voltage by measurement ID", level=2)
     report.add_table(
@@ -435,6 +439,7 @@ def create_test_report(
         caption="Recovery after a load step",
     )
     detail = Chart(
+        streaming=True,
         title="Settling envelope",
         xlabel="Time (ms)",
         ylabel="Deviation (mV)",
@@ -442,7 +447,7 @@ def create_test_report(
         max_points=120,
         caption="Log scale with peak-preserving sampling",
     )
-    detail.add_line(times, amplitude, color="#155b89")
+    detail.add_line(iter(times), iter(amplitude), color="#155b89")
     report.add_chart(detail)
     return report.create_report(compile_pdf=compile_pdf)
 
