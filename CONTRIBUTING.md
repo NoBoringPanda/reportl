@@ -26,8 +26,7 @@ including rebased or imported commits. For a new branch, the hook queries
 current remote tip. If the destination has no baseline or Git cannot
 verify it locally, the hook checks the full history reachable from the
 pushed commit. The installer leaves existing custom hooks in place and
-stops on a conflict. CI checks the commits added by each PR or main push.
-Install the hooks before working because CI runs after publication.
+stops on a conflict.
 
 ## Fast-forward merges
 
