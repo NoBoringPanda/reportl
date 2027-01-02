@@ -4,6 +4,22 @@
 
 <!-- version list -->
 
+## v0.3.0
+
+### Features
+
+- Use `Reporter(streaming=True)` or `TestReporter(streaming=True)` to write
+  Typst source to disk as you add content. `add_table_rows()` accepts an
+  iterator of rows, and streaming charts accept generator-backed series.
+  [Streaming example](https://github.com/NoBoringPanda/reportl#stream-large-reports) · [3fb998a](https://github.com/NoBoringPanda/reportl/commit/3fb998a8d71e09ebb24f0d57132d5fdc06da963e)
+- Explore seven reporting workflows, including charts, branding, and custom
+  Typst libraries. [Examples](https://github.com/NoBoringPanda/reportl/tree/main/examples)
+
+### Bug Fixes
+
+- Check commit emails against the history at the actual push destination ([f1c4dae](https://github.com/NoBoringPanda/reportl/commit/f1c4dae81f61cfaa9fe99b56d5f571182dbd0be1)).
+- Preserve the packaged field notes and show all chart readings in the examples ([cfe5ae9](https://github.com/NoBoringPanda/reportl/commit/cfe5ae97f9d5731743ced73b20d2caac5423dff8)).
+
 ## v0.2.0
 
 This first public release generates PDF reports and editable Typst source
